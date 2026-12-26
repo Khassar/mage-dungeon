@@ -10,6 +10,7 @@ export class Controls {
   onToggleView = () => {}
   onMute = () => {}
   onDigit = (_n: number) => {}
+  onEscape = () => {}
   onNextSound = () => {}
   private keys = new Set<string>()
   /** Нажатое с прошлого шага: короткое касание не потеряется, даже если кадр был долгим. */
@@ -28,6 +29,7 @@ export class Controls {
       if (e.code === 'KeyV' && !e.repeat) this.onToggleView()
       if (e.code === 'KeyM' && !e.repeat) this.onMute()
       if (e.code === 'KeyG' && !e.repeat) this.onNextSound()
+      if (e.code === 'Escape' && !e.repeat) this.onEscape()
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)
       if (digit && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) this.onDigit(+digit[1])
       if (!e.repeat && !e.metaKey && !e.ctrlKey) this.tapped.add(e.code)
@@ -56,6 +58,9 @@ export class Controls {
     this.left = (e.buttons & 1) !== 0
     this.right = (e.buttons & 2) !== 0
   }
+
+  /** Забыть нажатия, сделанные, пока игра стояла. */
+  forget() { this.tapped.clear() }
 
   get pointer() { return this.mouse }
 

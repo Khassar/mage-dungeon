@@ -1,5 +1,5 @@
 import { FIREBALL_SOUNDS, Sfx, type Sound } from './audio.ts'
-import { Hud } from './hud.ts'
+import { Hud, spellName } from './hud.ts'
 import { Controls } from './input.ts'
 import { LEVELS, type EnemyKind, type LevelId } from './sim/level.ts'
 import { World, type Carry, type GameEvent } from './sim/world.ts'
@@ -33,7 +33,6 @@ async function main() {
   const sfx = new Sfx()
   const hud = new Hud()
   void sfx.load()
-  hud.prices()
   let hurt = 0
   let travel = 0
 
@@ -46,6 +45,7 @@ async function main() {
     sfx.setBackground(BACKGROUND[id])
     hurt = 0
     hud.hideCard()
+    hud.closeChoice()
     screen.classList.add('off')
     $('fade').classList.remove('on')
   }
@@ -64,7 +64,10 @@ async function main() {
   controls.onToggleView = () => { view.toggleYaw(); hud.toast(view.yaw ? 'Ракурс: по диагонали' : 'Ракурс: прямо') }
   controls.onMute = () => { sfx.toggleMute(); hud.toast(sfx.muted ? 'Звук выключен' : 'Звук включён') }
   // Цифры переносят прямо на уровень; собранные сферы и вещи остаются у героя.
+  controls.onEscape = () => hud.pickNumber(0)
   controls.onDigit = (n) => {
+    // У обелиска цифры выбирают карточку, а не уровень.
+    if (hud.choosing) { hud.pickNumber(n); return }
     const id = LEVELS[n - 1]
     if (!id) return
     start(id, world.carry)
@@ -103,6 +106,7 @@ async function main() {
         case 'chestHit': sfx.play('chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
         case 'chestBreak': sfx.play('chest_break', pos); break
         case 'orbEaten': sfx.play('power_up'); break
+        case 'upgrade': sfx.play('reward', { pitch: 0 }); break
         case 'lightning': sfx.play('lightning', { pitch: 0.1 }); break
         case 'shieldUp': sfx.play('shield_up'); break
         case 'shieldHit': sfx.play('shield_hit', { volume: 0.8, pitch: 0.12 }); break
@@ -115,6 +119,16 @@ async function main() {
     }
   }
 
+  const openObelisk = (index: number) => {
+    sfx.sustain('flame', false)
+    sfx.sustain('crystal', false, 0.25)
+    hud.choose(world, (id) => {
+      controls.forget()
+      if (id) world.upgrade(index, id)
+      else hud.toast('Обелиск подождёт: отойдите и подойдите снова')
+    })
+  }
+
   const messages = (events: GameEvent[]) => {
     for (const e of events) {
       switch (e.type) {
@@ -123,7 +137,10 @@ async function main() {
         case 'noMana': hud.toast('Не хватает маны'); break
         case 'noTarget': hud.toast('Рядом с курсором нет врага'); break
         case 'poisoned': hud.toast('Вы отравлены!'); break
-        case 'orbEaten': hud.toast(`Фаербол усилен: +${hud.bonus(world)}%`); break
+        case 'orbEaten': hud.toast({ fire: `Фаербол усилен: +${hud.bonus(world, 'fire')}%`, mana: `Запас маны: ${world.maxMana}`, regen: `Мана восстанавливается быстрее: +${hud.bonus(world, 'regen')}%` }[e.kind]); break
+        case 'obeliskBusy': hud.toast('Обелиск откроется, когда рядом не будет врагов'); break
+        case 'obelisk': openObelisk(e.index); break
+        case 'upgrade': hud.toast(`${spellName(e.spell)}: уровень ${world.player.levels[e.spell]}`); break
         case 'reward': hud.reward(e.item, e.fresh, world.level.name, !world.level.next); break
         case 'portalEnter': goTo(e.to); break
       }
@@ -131,8 +148,8 @@ async function main() {
   }
 
   const advance = (dt: number) => {
-    // Пока экран темнеет, прежний уровень стоит.
-    if (travel) return
+    // Пока экран темнеет или открыт выбор у обелиска, уровень стоит.
+    if (travel || hud.choosing) return
     world.step(dt, controls.read(view.camera, view.yaw, world.player.x, world.player.z))
     const { events } = world
     world.events = []
@@ -145,6 +162,8 @@ async function main() {
   const frame = (now: number) => {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
+    // На паузе последний кадр просто остаётся на экране.
+    if (hud.choosing) { acc = 0; return }
     acc += dt
     while (acc >= STEP) { advance(STEP); acc -= STEP }
     hurt *= Math.exp(-dt * 3)
@@ -152,6 +171,7 @@ async function main() {
     hud.update(world, hurt)
   }
 
+  addEventListener('resize', () => { if (hud.choosing) view.render(0, 1, controls.pointer, controls.zoom) })
   $('hud').hidden = false
   screen.classList.add('off')
 

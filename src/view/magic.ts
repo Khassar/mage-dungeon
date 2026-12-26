@@ -27,6 +27,50 @@ export function makeCrystal() {
   return { mesh, glow: (k: number) => { mat.emissiveIntensity = 0.08 + k * 0.75; mat.color.setScalar(0.35 + k * 0.65) } }
 }
 
+const PILLAR = sculpt([
+  { geo: new THREE.CylinderGeometry(1.25, 1.4, 0.22, 8), color: 0x3c3946, at: [0, 0.08, 0] },
+  { geo: new THREE.CylinderGeometry(0.86, 1, 0.3, 4), color: 0x55505f, at: [0, 0.32, 0] },
+  { geo: new THREE.CylinderGeometry(0.42, 0.68, 2.7, 4), color: 0x474353, at: [0, 1.8, 0] },
+  { geo: new THREE.ConeGeometry(0.42, 0.5, 4), color: 0x6b6478, at: [0, 3.4, 0] },
+])
+/** Руны: чёрточки на каждой из четырёх граней, вдоль её наклона. */
+const RUNES = (() => {
+  const parts: Part[] = []
+  const strokes: [number, number, number, number, number][] = [[0, 0.95, 0.07, 0.42, 0], [0.13, 1.02, 0.06, 0.26, 0.8], [0, 1.6, 0.34, 0.06, 0.35], [0, 1.72, 0.06, 0.4, -0.5], [0, 2.3, 0.06, 0.4, 0], [-0.1, 2.38, 0.05, 0.22, -0.8], [0.1, 2.24, 0.05, 0.22, -0.8], [0, 2.86, 0.2, 0.05, 0.6]]
+  for (let f = 0; f < 4; f++) {
+    // Грани цилиндра с четырьмя сторонами смотрят по диагоналям.
+    const a = Math.PI / 4 + (f * Math.PI) / 2, s = Math.sin(a), c = Math.cos(a)
+    for (const [dx, y, w, h, tilt] of strokes) {
+      const out = (0.68 - (0.26 * (y - 0.45)) / 2.7) * Math.SQRT1_2 + 0.015
+      const g = new THREE.BoxGeometry(w, h, 0.05).rotateZ(tilt).rotateX(-0.068).translate(dx, 0, out).rotateY(a)
+      parts.push({ geo: g, color: 0xffffff, at: [0, y, 0] })
+    }
+    parts.push({ geo: new THREE.BoxGeometry(0.5, 0.05, 0.1), color: 0xffffff, at: [s * 0.95, 0.21, c * 0.95], rot: [0, a, 0] })
+  }
+  return sculpt(parts)
+})()
+const HEART = new THREE.OctahedronGeometry(0.3)
+
+/** Обелиск силы; glow(k, time): k от 0 (потрачен) до 1. Над действующим парит камень. */
+export function makeObelisk() {
+  const mesh = new THREE.Mesh(PILLAR, withVision(tinted(), 'world'))
+  mesh.castShadow = true
+  const lit = withVision(new THREE.MeshBasicMaterial(), 'actor')
+  const heart = new THREE.Mesh(HEART, lit)
+  mesh.add(new THREE.Mesh(RUNES, lit), heart)
+  return {
+    mesh,
+    glow: (k: number, time: number) => {
+      const p = k * (0.85 + 0.15 * Math.sin(time * 2.4))
+      lit.color.setRGB(0.07 + 1.7 * p, 0.06 + 0.75 * p, 0.09 + 3.2 * p)
+      heart.visible = k > 0.02
+      heart.scale.set(k, k * 1.5, k)
+      heart.position.y = 4.25 + Math.sin(time * 1.7) * 0.12
+      heart.rotation.y = time * 1.2
+    },
+  }
+}
+
 const MAX_HITS = 8
 const HIT_TIME = 0.7
 

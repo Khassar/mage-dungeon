@@ -19,6 +19,7 @@
       <div id="mana" class="bar"><i id="mana-fill"></i><span id="mana-text"></span></div>
     </div>
     <div id="foes"></div>
+    <div id="shrines"></div>
     <div id="skills">
       <div class="skill" id="skill-fire"><i></i><span>🔥</span><em></em><b>ЛКМ</b></div>
       <div class="skill" id="skill-flame"><i></i><span>🐉</span><em></em><b>Q</b></div>
@@ -31,6 +32,7 @@
     <div id="help">
       <b>WASD</b> или <b>правая кнопка</b> — бег &nbsp;·&nbsp; <b>левая кнопка</b> — фаербол<br>
       <b>Q</b> (держать) — струя огня &nbsp;·&nbsp; <b>E</b> — метеор &nbsp;·&nbsp; <b>F</b> — молния &nbsp;·&nbsp; <b>Пробел</b> — силовое поле &nbsp;·&nbsp; <b>T</b> — телепорт к курсору<br>
+      <b>Обелиск</b> — подойдите, чтобы улучшить заклинание<br>
       <b>1</b> — подземелье &nbsp;·&nbsp; <b>2</b> — джунгли &nbsp;·&nbsp; <b>R</b> — уровень заново<br>
       <b>колесо</b> — масштаб &nbsp;·&nbsp; <b>V</b> — ракурс &nbsp;·&nbsp; <b>G</b> — звук фаербола &nbsp;·&nbsp; <b>M</b> — без звука
     </div>
@@ -41,6 +43,12 @@
       <p id="card-text"></p>
       <p id="card-bonus"></p>
       <p id="card-next"></p>
+    </div>
+    <div id="obelisk" hidden>
+      <h2>Обелиск силы</h2>
+      <p>Выберите одно заклинание, которое станет сильнее. Игра на паузе.</p>
+      <div id="choices"></div>
+      <button id="later"><b>Esc</b> — позже</button>
     </div>
     <div id="toast"></div>
   </div>

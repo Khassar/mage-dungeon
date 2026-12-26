@@ -1,9 +1,9 @@
 import { crowd, rng } from './crowd.ts'
 import { CELL, Grid } from './grid.ts'
-import { CRYSTAL_RADIUS, blockCells, rewards, type Collider, type Level, type Prop } from './level.ts'
+import { CRYSTAL_RADIUS, OBELISK_RADIUS, blockCells, rewards, type Collider, type Level, type Prop } from './level.ts'
 
 /** Во сколько раз карта крупнее своего чертежа: координаты ниже даны в клетках чертежа. */
-const S = 1.6
+const S = 1.9
 
 /** Поляны: центр и радиус в клетках. */
 const GLADES: [number, number, number][] = [
@@ -13,6 +13,8 @@ const GLADES: [number, number, number][] = [
 const TRAILS: [number, number, number][] = [
   [0, 1, 2.6], [1, 2, 2.4], [2, 3, 2.4], [3, 6, 2.6], [1, 5, 2.4], [5, 4, 2.6], [4, 3, 2.4], [4, 2, 2.2], [5, 8, 2.4], [8, 7, 2.4], [7, 6, 2.6], [4, 7, 2.4],
 ]
+/** Поляны, посреди которых стоят обелиски. */
+const SACRED = [5, 6]
 /** Деревья-великаны посреди полян: одна клетка, закрывают обзор. */
 const TREES: [number, number][] = [
   [17, 36], [14, 32], [30, 35], [32, 40], [41, 34], [44, 30], [26, 22], [32, 23], [27, 28], [31, 27],
@@ -25,7 +27,7 @@ const PROPS: [string, number, number, number, number][] = [
   ['rock', 16, 17.5, 1.7, 1.1], ['log', 45, 13.6, 2.1, 0.8], ['rock', 38.4, 18, 0.9, 1.1], ['rock', 30, 6, 2.4, 1.1], ['log', 22.6, 11.6, 0.2, 0.8], ['rock', 5.6, 9, 1, 1.1],
 ]
 export function buildJungle(): Level {
-  const grid = new Grid(50 * S, 45 * S), rand = rng(5)
+  const grid = new Grid(Math.ceil(50 * S), Math.ceil(45 * S)), rand = rng(5)
   const disc = (cx: number, cz: number, r: number) => {
     for (let j = 1; j < grid.h - 1; j++) for (let i = 1; i < grid.w - 1; i++) {
       if (Math.hypot(i + 0.5 - cx, j + 0.5 - cz) < r) grid.solid[j * grid.w + i] = 0
@@ -52,6 +54,8 @@ export function buildJungle(): Level {
     if (model === 'log') for (const k of [-1, 0, 1]) colliders.push({ x: p.x + Math.cos(rot) * k * 1.1, z: p.z - Math.sin(rot) * k * 1.1, r })
     else colliders.push({ ...p, r })
   }
+  const obelisks = SACRED.map((i) => ({ x: glades[i][0] * CELL, z: glades[i][1] * CELL }))
+  for (const o of obelisks) colliders.push({ ...o, r: OBELISK_RADIUS })
   // По два кристалла на поляну, на открытом месте.
   const crystals: Level['crystals'] = []
   for (const [x, z, r] of glades) {
@@ -74,8 +78,8 @@ export function buildJungle(): Level {
     rooms: glades.map(([x, z, r], i) => ({ name: `Поляна ${i + 1}`, x: x - r, z: z - r, w: r * 2, h: r * 2, tint: 0xffffff })),
     props, torches: [],
     lamps: glades.map(([x, z, r]) => ({ x: x * CELL, z: z * CELL, radius: r * CELL * 1.9, intensity: 1.15, color: 0xffe2a0 })),
-    crystals, colliders, blocked, spawn,
-    enemies: crowd(grid, blocked, spawn, glades.slice(1).map(([x, z, r]) => ({ x, z, rx: r - 1.5, rz: r - 1.5, packs: 2 })), { small: 'snake', big: 'reptile', size: 15, leaders: 2 }, rand),
+    crystals, obelisks, colliders, blocked, spawn,
+    enemies: crowd(grid, blocked, spawn, glades.slice(1).map(([x, z, r]) => ({ x, z, rx: r - 1.5, rz: r - 1.5, packs: 2 })), { small: 'snake', big: 'reptile', size: 17, leaders: 2 }, rand),
     chests: [],
   }
 }

@@ -29,6 +29,29 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 .skill em { position: absolute; right: 3px; top: 1px; z-index: 2; font-size: 11px; font-style: normal; line-height: 13px; color: #9cc4ff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .skill.ready { border-color: #ffb45a; }
 .skill.poor em { color: #ff7a6a; }
+/* Уровень заклинания: пять делений вдоль левого края. */
+.skill .level { position: absolute; left: 3px; bottom: 16px; z-index: 2; width: 5px; height: 29px; background: repeating-linear-gradient(0deg, transparent 0 5px, #2a1a12 5px 6px), linear-gradient(0deg, #ffd24a var(--level), #0009 var(--level)); }
+#shrines { position: absolute; top: 46px; right: 24px; color: #c9a4ff; text-shadow: 0 1px 4px #000; }
+#power .mana { color: #7fb4ff; }
+#power .regen { color: #6fe0a0; }
+#obelisk { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 16px; overflow: auto; text-align: center; background: rgb(6 2 14 / .66); pointer-events: auto; animation: appear .3s; }
+#obelisk h2 { margin: 0; font-size: 32px; font-weight: normal; color: #d3b3ff; text-shadow: 0 0 24px #7a3cff; }
+#obelisk p { margin: 0 0 8px; }
+#choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+#obelisk button { font: inherit; color: inherit; cursor: pointer; background: #1d1424; border: 2px solid #6d4aa0; border-radius: 8px; }
+#obelisk button:not(:disabled):hover { background: #32204a; border-color: #d3b3ff; }
+#obelisk.locked button { pointer-events: none; }
+#choices button { position: relative; display: flex; flex-direction: column; width: 172px; padding: 12px 10px; }
+#choices button:disabled { opacity: .45; cursor: default; }
+#choices .icon { font-size: 38px; line-height: 46px; }
+#choices .key { position: absolute; left: 10px; top: 6px; color: #ffb45a; }
+#choices .rank { color: #ffd24a; margin-bottom: 6px; }
+#choices .row { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; }
+#choices .row b { font-weight: normal; color: #8fe08a; white-space: nowrap; }
+#choices .row.cost b { color: #9cc4ff; }
+#obelisk #later { margin-top: 8px; padding: 6px 18px; }
+#obelisk #later b { color: #ffb45a; font-weight: normal; }
+@keyframes appear { from { opacity: 0; } }
 #power { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; color: #ff7ab0; text-shadow: 0 1px 4px #000; }
 #help { position: absolute; left: 24px; top: 20px; font-size: 13px; opacity: .75; text-shadow: 0 1px 4px #000; }
 #help b { color: #ffb45a; font-weight: normal; }

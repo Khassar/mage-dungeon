@@ -27,6 +27,8 @@ export interface Level {
   lamps: Lamp[]
   /** Кристаллы маны. */
   crystals: { x: number; z: number }[]
+  /** Обелиски, где улучшают заклинания. */
+  obelisks: { x: number; z: number }[]
   colliders: Collider[]
   /** Клетки, по которым нельзя прокладывать путь (стены и мебель). */
   blocked: Uint8Array
@@ -37,6 +39,7 @@ export interface Level {
 }
 
 export const CRYSTAL_RADIUS = 0.75
+export const OBELISK_RADIUS = 0.95
 
 /** Клетки, занятые стенами или предметами: через них путь не прокладывается. */
 export function blockCells(grid: Grid, colliders: Collider[]): Uint8Array {
@@ -74,6 +77,8 @@ const ROOMS: (Room & { decor: string[] })[] = [
   { name: 'Тронный зал', x: 51, z: 15, w: 22, h: 22, tint: 0x8a7590, decor: ['barrel_large', 'crates_stacked'] },
   { name: 'Архив', x: 7, z: 5, w: 19, h: 12, tint: 0x6f8590, decor: ['crates_stacked', 'box_large', 'table_long_broken'] },
   { name: 'Склеп', x: 34, z: 5, w: 15, h: 14, tint: 0x748078, decor: ['barrel_large', 'box_large', 'box_stacked'] },
+  { name: 'Святилище', x: 79, z: 10, w: 20, h: 22, tint: 0x82769a, decor: ['barrel_small_stack', 'box_large'] },
+  { name: 'Оружейная', x: 79, z: 40, w: 19, h: 20, tint: 0x8d8272, decor: ['crates_stacked', 'box_stacked', 'barrel_large', 'box_large'] },
 ]
 
 /** Коридоры и проёмы: x, z, w, h в клетках. Ширина не меньше четырёх, чтобы в них помещалась толпа. */
@@ -81,6 +86,7 @@ const CORRIDORS: [number, number, number, number][] = [
   [19, 53, 7, 4], [10, 41, 4, 7], [32, 39, 4, 7], [26, 29, 3, 4], [41, 51, 8, 4],
   [58, 37, 4, 7], [46, 29, 5, 4], [14, 17, 4, 5], [26, 9, 8, 4], [49, 9, 13, 4],
   [58, 13, 4, 2], [37, 19, 4, 5],
+  [73, 22, 6, 4], [71, 50, 8, 4], [86, 32, 4, 8],
 ]
 
 /** Колонны и перегородки внутри комнат. */
@@ -90,6 +96,8 @@ const BLOCKS: [number, number, number, number][] = [
   [56, 20, 1, 1], [67, 20, 1, 1], [56, 31, 1, 1], [67, 31, 1, 1],
   [12, 9, 2, 4], [19, 9, 2, 4],
   [39, 11, 4, 1],
+  [84, 15, 1, 1], [93, 15, 1, 1], [84, 26, 1, 1], [93, 26, 1, 1],
+  [84, 45, 1, 5], [92, 50, 1, 5],
 ]
 
 /** Мебель посреди комнат: модель, x и z в клетках, поворот в четвертях оборота. */
@@ -98,7 +106,11 @@ const CENTER: [string, number, number, number][] = [
   ['table_long_decorated_A', 41, 34, 1], ['chair', 40.4, 33, 0], ['chair', 41.6, 33, 0.1], ['chair', 41, 35, 2],
   ['table_long_broken', 41, 27.6, 0.3], ['table_long_decorated_A', 66, 52, 0], ['table_long_broken', 54.5, 53, 0.2],
   ['crates_stacked', 33, 53.6, 0.2], ['box_large', 34.4, 54.2, 0.5],
+  ['crates_stacked', 88.4, 48.6, 0.3], ['table_long_broken', 87.5, 56, 0.8],
 ]
+
+/** Обелиски: один по пути, второй в дальнем зале. */
+const OBELISKS: [number, number][] = [[15, 37], [89, 21]]
 
 export const rewards = {
   bone_armor: { id: 'bone_armor', name: 'Костяной доспех', text: 'Рёбра павших скелетов, скреплённые гоблинскими клыками', armor: 0.1 },
@@ -106,7 +118,7 @@ export const rewards = {
 } satisfies Record<Reward['id'], Reward>
 
 export function buildDungeon(): Level {
-  const grid = new Grid(78, 66), rand = rng(21)
+  const grid = new Grid(103, 66), rand = rng(21)
   for (const r of ROOMS) grid.carve(r.x, r.z, r.w, r.h)
   for (const c of CORRIDORS) grid.carve(...c)
   for (const b of BLOCKS) grid.fill(...b)
@@ -167,13 +179,15 @@ export function buildDungeon(): Level {
     }
   }
   for (const c of crystals) colliders.push({ ...c, r: CRYSTAL_RADIUS })
+  const obelisks = OBELISKS.map(([x, z]) => ({ x: x * CELL, z: z * CELL }))
+  for (const o of obelisks) colliders.push({ ...o, r: OBELISK_RADIUS })
   const blocked = blockCells(grid, colliders)
   const spawn = { x: 12 * CELL, z: 55.5 * CELL }
 
   return {
     id: 'dungeon', name: 'Подземелье', next: 'jungle', reward: rewards.bone_armor,
-    grid, rooms: ROOMS, props, torches, lamps: [], crystals, colliders, blocked, spawn,
-    enemies: crowd(grid, blocked, spawn, ROOMS.slice(1).map((r) => ({ x: r.x + r.w / 2, z: r.z + r.h / 2, rx: r.w / 2 - 2, rz: r.h / 2 - 2, packs: Math.max(2, Math.round((r.w * r.h) / 130)) })), { small: 'skeleton', big: 'goblin', size: 14, leaders: 1.4 }, rand),
+    grid, rooms: ROOMS, props, torches, lamps: [], crystals, obelisks, colliders, blocked, spawn,
+    enemies: crowd(grid, blocked, spawn, ROOMS.slice(1).map((r) => ({ x: r.x + r.w / 2, z: r.z + r.h / 2, rx: r.w / 2 - 2, rz: r.h / 2 - 2, packs: Math.max(2, Math.round((r.w * r.h) / 165)) })), { small: 'skeleton', big: 'goblin', size: 14, leaders: 1.4 }, rand),
     chests: [{ x: 62 * CELL, z: 17 * CELL }],
   }
 }

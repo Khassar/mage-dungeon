@@ -4,6 +4,7 @@ import { CELL, Grid } from '../src/sim/grid.ts'
 import { buildArena } from './arena.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
 import { buildDungeon } from '../src/sim/level.ts'
+import { MAX_LEVEL, SPELL_IDS, spellAt } from '../src/sim/spells.ts'
 import { TUNING, World, type Carry, type Input } from '../src/sim/world.ts'
 
 const DT = 1 / 60
@@ -196,7 +197,7 @@ test('метеор нельзя бросить сквозь стену', () => {
   assert.ok(!w.level.grid.isSolid(Math.floor(w.meteors[0].x / CELL), Math.floor(w.meteors[0].z / CELL)))
 })
 
-test('гоблин → сундук на его месте → сфера → фаербол сильнее на 5%', () => {
+test('гоблин → сундук на его месте → сфера: сила фаербола +5%, запас маны +5 или её восстановление +5%', () => {
   const { w, e } = duel('goblin', 5)
   e.hp = 1
   const at = { x: e.x, z: e.z }
@@ -208,12 +209,12 @@ test('гоблин → сундук на его месте → сфера → ф
   const loot = run(w, 3, () => ({ fire: true, aimX: chest.x, aimZ: chest.z }))
   assert.ok(loot.includes('chestAppear') && loot.includes('chestHit') && loot.includes('chestBreak'), loot.join())
   assert.equal(w.orbs.length, 1)
-  assert.equal(w.power, 1)
+  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [1, 100, 10])
+  const { kind } = w.orbs[0]
   run(w, 2, (q) => ({ moveX: at.x - q.player.x, moveZ: at.z - q.player.z }))
-  assert.equal(w.player.orbs, 1)
-  assert.equal(w.power, 1.05)
+  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [kind === 'fire' ? 1.05 : 1, kind === 'mana' ? 105 : 100, kind === 'regen' ? 10.5 : 10])
   const { w: v, e: t } = duel('goblin', 4)
-  v.player.orbs = 2
+  v.player.orbs.fire = 2
   v.step(DT, { ...still(v), fire: true, aimX: t.x, aimZ: t.z })
   run(v, 0.2, () => ({}))
   assert.ok(Math.abs(t.hp - (TUNING.enemies.goblin.hp - TUNING.fireball.damage * 1.1)) < 1e-6, `здоровье ${t.hp}`)
@@ -333,7 +334,9 @@ test('яд змеи отнимает здоровье, но щит от укус
 test('зачистка: награда, броня 10%, портал перед героем и переход с сохранением вещей', () => {
   const { w, e } = duel('skeleton', 4)
   assert.equal(w.player.armor, 0)
-  w.player.orbs = 3
+  w.player.orbs.fire = 3
+  w.player.orbs.mana = 2
+  w.player.levels.meteor = 4
   e.hp = 1
   const seen = run(w, 3, () => ({ fire: true, aimX: e.x, aimZ: e.z }))
   assert.ok(seen.includes('win') && seen.includes('reward') && seen.includes('portalOpen'), seen.join())
@@ -346,7 +349,7 @@ test('зачистка: награда, броня 10%, портал перед 
 
   const j = new World(1, w.level.next!, w.carry)
   assert.equal(j.level.id, 'jungle')
-  assert.deepEqual([j.player.orbs, j.player.armor, j.player.items[0].id], [3, 0.1, 'bone_armor'])
+  assert.deepEqual([j.player.orbs, j.player.levels.meteor, j.player.mana, j.player.armor, j.player.items[0].id], [{ fire: 3, mana: 2, regen: 0 }, 4, 110, 0.1, 'bone_armor'])
   assert.deepEqual(new Set(j.enemies.map((q) => q.kind)), new Set(['reptile', 'snake']))
   const g = j.enemies.find((q) => q.kind === 'reptile')!
   j.enemies = [g]
@@ -416,9 +419,9 @@ test('повторная зачистка уровня не даёт втору�
 
 test('уровни просторные, врагов много, и все они медленнее героя', () => {
   for (const l of [buildDungeon(), buildJungle()]) {
-    assert.ok(l.enemies.length >= 150, `${l.name}: врагов ${l.enemies.length}`)
+    assert.ok(l.enemies.length >= 300 && l.enemies.length <= 320, `${l.name}: врагов ${l.enemies.length}`)
     const free = l.grid.solid.reduce((n, s) => n + (s ? 0 : 1), 0)
-    assert.ok(free > 2200, `${l.name}: свободных клеток ${free}`)
+    assert.ok(free > 3000, `${l.name}: свободных клеток ${free}`)
   }
   for (const [kind, e] of Object.entries(TUNING.enemies)) assert.ok(e.run < TUNING.player.speed - 0.8 && e.run > 6.5, kind)
 })
@@ -444,5 +447,116 @@ test('толпа не вдавливает врагов и героя в сте�
     w.player.hp = 100
     w.step(DT, still(w))
     for (const b of [w.player, ...w.enemies]) assert.ok(!g.isSolid(Math.floor(b.x / 2), Math.floor(b.z / 2)), `шаг ${i}: ${b.x.toFixed(1)}, ${b.z.toFixed(1)}`)
+  }
+})
+
+test('из сундуков выпадают все три вида сфер, примерно поровну', () => {
+  const n = { fire: 0, mana: 0, regen: 0 }
+  for (let seed = 1; seed <= 300; seed++) {
+    const w = arena(seed)
+    w.enemies.length = 1
+    const [c] = w.chests
+    c.hp = 1
+    place(w.player, c.x, c.z + 4)
+    for (let i = 0; i < 40 && !w.orbs.length; i++) w.step(DT, { ...still(w), fire: true, aimX: c.x, aimZ: c.z })
+    n[w.orbs[0].kind]++
+  }
+  for (const [kind, k] of Object.entries(n)) assert.ok(k > 70 && k < 130, `${kind}: ${k} из 300`)
+})
+
+test('сферы маны поднимают предел и скорость восстановления', () => {
+  const w = arena(1)
+  w.enemies.length = 1
+  w.enemies[0].state = 'recover'; w.enemies[0].timer = 999
+  Object.assign(w.player.orbs, { mana: 4, regen: 10 })
+  w.player.mana = 0
+  run(w, 1, () => ({}))
+  assert.ok(Math.abs(w.player.mana - 15) < 0.01, `за секунду ${w.player.mana}`)
+  run(w, 10, () => ({}))
+  assert.equal(w.player.mana, 120)
+})
+
+test('каждый уровень делает заклинание сильнее и дороже', () => {
+  const gain = { fireball: 'damage', flame: 'dps', meteor: 'radius', lightning: 'damage', shield: 'capacity', teleport: 'wave' }
+  for (const id of SPELL_IDS) {
+    for (let l = 2; l <= MAX_LEVEL; l++) {
+      const a = spellAt(id, l - 1) as Record<string, number>, b = spellAt(id, l) as Record<string, number>
+      assert.ok(b.cost > a.cost && b[gain[id]] > a[gain[id]], `${id} ${l}`)
+      if (id === 'lightning') assert.ok(b.targets > a.targets)
+    }
+    assert.ok(spellAt(id, MAX_LEVEL).cost < 100, `${id}: на высшем уровне должно хватать маны без сфер`)
+  }
+})
+
+/** Герой у обелиска на учебной карте, врагов рядом нет. */
+function shrine() {
+  const l = buildArena()
+  l.obelisks.push({ x: 14, z: 62 })
+  const w = new World(1, l)
+  w.enemies.length = 1
+  place(w.enemies[0], 62, 28)
+  w.enemies[0].state = 'recover'; w.enemies[0].timer = 9999
+  place(w.player, 14, 64)
+  return w
+}
+
+test('обелиск: улучшает одно заклинание, один раз и не выше пятого уровня', () => {
+  const w = shrine()
+  assert.equal(run(w, 2, () => ({})).filter((t) => t === 'obelisk').length, 1, 'предлагает один раз за подход')
+  w.player.levels.lightning = MAX_LEVEL
+  assert.equal(w.upgrade(0, 'lightning'), false, 'высший уровень')
+  assert.equal(w.obelisks[0].used, false, 'отказ не тратит обелиск')
+  assert.equal(w.upgrade(0, 'fireball'), true)
+  assert.deepEqual([w.player.levels.fireball, w.spells.fireball.damage, w.spells.fireball.cost], [2, 38, 5])
+  assert.equal(w.upgrade(0, 'meteor'), false, 'обелиск уже потрачен')
+  assert.equal(run(w, 2, () => ({})).filter((t) => t === 'obelisk').length, 0)
+  const far = shrine()
+  place(far.player, 14, 70)
+  assert.equal(far.upgrade(0, 'meteor'), false, 'издалека нельзя')
+})
+
+test('обелиск не открывается, пока рядом нападают', () => {
+  const w = shrine(), e = w.enemies[0]
+  place(e, 14, 69)
+  const seen = run(w, 1.5, () => ({}))
+  assert.ok(seen.includes('obeliskBusy') && !seen.includes('obelisk'), seen.join())
+  e.state = 'dead'
+  assert.ok(run(w, 1, () => ({})).includes('obelisk'))
+})
+
+test('телепорт со второго уровня бьёт волной вокруг места прибытия', () => {
+  for (const level of [1, 2]) {
+    const { w, e } = duel('skeleton', 6)
+    e.state = 'recover'; e.timer = 99
+    const l = new World(1, w.level, { ...w.carry, levels: { ...w.carry.levels, teleport: level } })
+    l.enemies = [e]
+    place(l.player, w.player.x, w.player.z)
+    l.step(DT, { ...still(l), teleport: true, aimX: e.x, aimZ: e.z + 2 })
+    assert.equal(e.hp, TUNING.enemies.skeleton.hp - (level === 2 ? 25 : 0), `уровень ${level}`)
+  }
+})
+
+test('до обелисков можно дойти, и по два стоит на каждом уровне', () => {
+  for (const l of [buildDungeon(), buildJungle()]) {
+    assert.equal(l.obelisks.length, 2)
+    const { w } = l.grid, cell = (x: number, z: number) => Math.floor(z / CELL) * w + Math.floor(x / CELL)
+    const seen = new Set([cell(l.spawn.x, l.spawn.z)])
+    for (const c of seen) for (const n of [c - 1, c + 1, c - w, c + w]) if (!l.blocked[n]) seen.add(n)
+    for (const o of l.obelisks) assert.ok([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([x, z]) => seen.has(cell(o.x + x, o.z + z))), `${l.name}: ${o.x}, ${o.z}`)
+    for (const e of l.enemies) assert.ok(seen.has(cell(e.x, e.z)), `${l.name}: враг отрезан ${e.x}, ${e.z}`)
+  }
+})
+
+test('стычка с одной стаей не поднимает полкарты', () => {
+  for (const id of ['dungeon', 'jungle'] as const) {
+    const w = new World(1, id), awake = new Set<number>(), { grid } = w.level
+    const note = () => { for (const e of w.enemies) if (!['idle', 'wander', 'dead'].includes(e.state)) awake.add(e.id) }
+    for (let i = 0; i < 600; i++) { w.step(DT, still(w)); note() }
+    assert.equal(awake.size, 0, `${id}: на старте проснулись ${awake.size}`)
+    const e = w.enemies[5]
+    const a = Array.from({ length: 24 }, (_, i) => i * 0.26).find((q) => grid.lineOfSight(e.x + Math.sin(q) * 14, e.z + Math.cos(q) * 14, e.x, e.z))!
+    place(w.player, e.x + Math.sin(a) * 14, e.z + Math.cos(a) * 14)
+    for (let i = 0; i < 180; i++) { w.player.hp = 100; w.step(DT, { ...still(w), fire: true, aimX: e.x, aimZ: e.z }); note() }
+    assert.ok(awake.size > 3 && awake.size < 90, `${id}: проснулись ${awake.size}`)
   }
 })

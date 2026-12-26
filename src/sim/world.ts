@@ -1,53 +1,56 @@
 import { CELL } from './grid.ts'
 import { buildJungle } from './jungle.ts'
+import { FIRST_LEVELS, MAX_LEVEL, SPELLS, spellsAt, type Levels, type SpellId, type Spells } from './spells.ts'
 import { buildDungeon, type Collider, type EnemyKind, type Level, type LevelId, type Reward } from './level.ts'
 
 /** Все числа баланса в одном месте. */
 export const TUNING = {
   player: { hp: 100, speed: 8.8, accel: 14, radius: 0.55, regenDelay: 4, regen: 8, mana: 100, manaRegen: 10 },
-  // cost — расход маны; у струи он посекундный.
-  fireball: { cost: 4, cooldown: 0.28, speed: 26, radius: 0.32, life: 2, damage: 30, splash: 15, splashRadius: 2.5, knock: 8 },
-  flame: { cost: 30, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
-  meteor: { cost: 40, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
-  /** Каждая следующая цель получает 90% от предыдущей. */
-  lightning: { cost: 25, cooldown: 0.7, damage: 120, falloff: 0.9, targets: 10, range: 22, aim: 6, jump: 7.5 },
-  /** Силовое поле держится, пока не примет capacity урона. */
-  shield: { cost: 30, cooldown: 1, capacity: 80 },
-  /** Перенос к курсору, но не дальше range и не сквозь стены. */
-  teleport: { cost: 20, cooldown: 0.6, range: 30 },
+  // Числа заклинаний и их рост по уровням — в spells.ts.
+  ...SPELLS,
   crystal: { charge: 100, range: 3.6, rate: 70, recharge: 5 },
   portal: { delay: 1.6, ready: 0.9, radius: 1.15 },
-  loot: { chestHp: 45, chestRadius: 0.8, appear: 0.7, magnet: 5, pickup: 0.95, bonus: 0.05 },
+  loot: { chestHp: 45, chestRadius: 0.8, appear: 0.7, magnet: 5, pickup: 0.95 },
+  /** Что даёт одна сфера: доля к силе фаербола, единицы к запасу маны, доля к скорости её восстановления. */
+  orb: { fire: 0.05, mana: 5, regen: 0.05 },
+  /** Обелиск открывается, если calm секунд рядом (ближе danger) никто не нападает. */
+  obelisk: { range: 3.4, calm: 0.5, danger: 20 },
   /** Когда врагов почти не осталось, последние сами идут к герою: искать их по всей карте скучно. */
   hunt: { left: 8, killed: 20 },
   // Все враги бегают быстро, но медленнее героя.
+  // sight — откуда замечают героя; alertRadius — кого поднимает на ноги раненый или заметивший. С большими числами одна стычка будит полкарты.
   enemies: {
     skeleton: {
-      hp: 45, radius: 0.46, walk: 2, run: 7.6, sight: 28, react: 0.2, forget: 8, alertRadius: 24,
+      hp: 45, radius: 0.46, walk: 2, run: 7.6, sight: 21, react: 0.2, forget: 8, alertRadius: 13,
       range: 1.6, windup: 0.38, recover: 0.6, reach: 2.1, damage: 5, stagger: 0.14, push: 0.45, loot: false, poise: false, poison: 0,
     },
     // В 2,5 раза больше здоровья и урона; удар медленнее, чтобы от него можно было отскочить.
     goblin: {
-      hp: 112, radius: 0.62, walk: 2.1, run: 7.3, sight: 28, react: 0.3, forget: 9, alertRadius: 24,
+      hp: 112, radius: 0.62, walk: 2.1, run: 7.3, sight: 21, react: 0.3, forget: 9, alertRadius: 13,
       range: 1.9, windup: 0.55, recover: 0.7, reach: 2.5, damage: 12.5, stagger: 0.06, push: 0.2, loot: true, poise: true, poison: 0,
     },
     // Быстрый копейщик: достаёт дальше гоблина, но бьёт слабее.
     reptile: {
-      hp: 130, radius: 0.56, walk: 2.1, run: 7.7, sight: 32, react: 0.25, forget: 9, alertRadius: 24,
+      hp: 130, radius: 0.56, walk: 2.1, run: 7.7, sight: 23, react: 0.25, forget: 9, alertRadius: 13,
       range: 2.2, windup: 0.42, recover: 0.6, reach: 2.8, damage: 13, stagger: 0.06, push: 0.28, loot: true, poise: true, poison: 0,
     },
     // Слабый укус, зато яд: poison — секунды действия.
     snake: {
-      hp: 40, radius: 0.42, walk: 1.8, run: 7.9, sight: 30, react: 0.2, forget: 7, alertRadius: 22,
+      hp: 40, radius: 0.42, walk: 1.8, run: 7.9, sight: 21, react: 0.2, forget: 7, alertRadius: 12,
       range: 1.6, windup: 0.3, recover: 0.75, reach: 2, damage: 4, stagger: 0.14, push: 0.55, loot: false, poise: false, poison: 3,
     },
   },
   poisonDps: 2,
 }
 
+/** Виды сфер: сила фаербола, запас маны, восстановление маны. */
+export type OrbKind = 'fire' | 'mana' | 'regen'
+export const ORB_KINDS: OrbKind[] = ['fire', 'mana', 'regen']
+export type Orbs = Record<OrbKind, number>
+
 /** То, что герой уносит с собой на следующий уровень. */
-export interface Carry { orbs: number; armor: number; items: Reward[] }
-export const NEW_HERO: Carry = { orbs: 0, armor: 0, items: [] }
+export interface Carry { orbs: Orbs; levels: Levels; armor: number; items: Reward[] }
+export const NEW_HERO: Carry = { orbs: { fire: 0, mana: 0, regen: 0 }, levels: FIRST_LEVELS, armor: 0, items: [] }
 
 export interface Input { moveX: number; moveZ: number; aimX: number; aimZ: number; fire: boolean; flame: boolean; meteor: boolean; lightning: boolean; shield: boolean; teleport: boolean }
 
@@ -65,8 +68,10 @@ export interface Player extends Body {
   /** Доля урона, которую гасит броня: 0…1. */
   armor: number
   items: Reward[]
-  /** Сколько сфер съедено. */
-  orbs: number
+  /** Сколько сфер каждого вида съедено. */
+  orbs: Orbs
+  /** Уровни заклинаний: 1…MAX_LEVEL. */
+  levels: Levels
 }
 export type EnemyState = 'idle' | 'wander' | 'notice' | 'chase' | 'windup' | 'recover' | 'stagger' | 'dead'
 export interface Enemy extends Body {
@@ -76,7 +81,7 @@ export interface Enemy extends Body {
 export interface Fireball { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number }
 export interface Meteor { id: number; x: number; z: number; t: number }
 export interface Chest { id: number; x: number; z: number; t: number; hp: number; ready: boolean }
-export interface Orb { id: number; x: number; z: number; t: number }
+export interface Orb { id: number; kind: OrbKind; x: number; z: number; t: number }
 
 export type GameEvent =
   | { type: 'cast'; x: number; z: number }
@@ -92,10 +97,15 @@ export type GameEvent =
   | { type: 'meteorCast'; x: number; z: number }
   | { type: 'meteorLand'; x: number; z: number }
   | { type: 'chestAppear' | 'chestHit' | 'chestBreak'; x: number; z: number }
-  | { type: 'orbEaten'; x: number; z: number }
+  | { type: 'orbEaten'; kind: OrbKind; x: number; z: number }
+  /** Герой подошёл к обелиску: можно выбирать улучшение. obeliskBusy — мешают враги. */
+  | { type: 'obelisk'; index: number }
+  | { type: 'obeliskBusy' }
+  | { type: 'upgrade'; spell: SpellId; x: number; z: number }
   | { type: 'lightning'; points: { x: number; z: number }[] }
   | { type: 'shieldUp' | 'noMana' | 'noTarget' | 'poisoned' }
-  | { type: 'teleport'; fromX: number; fromZ: number; x: number; z: number }
+  /** wave — радиус ударной волны, 0 — волны нет. */
+  | { type: 'teleport'; wave: number; fromX: number; fromZ: number; x: number; z: number }
   /** fresh — вещь получена впервые; при повторной зачистке второй такой не дают. */
   | { type: 'reward'; item: Reward; fresh: boolean }
   | { type: 'portalOpen'; x: number; z: number }
@@ -121,6 +131,9 @@ export class World {
   crystals: { x: number; z: number; charge: number }[]
   /** Номер кристалла, из которого маг сейчас тянет ману, или -1. */
   draining = -1
+  obelisks: { x: number; z: number; used: boolean }[]
+  /** Числа заклинаний с учётом их уровней. */
+  spells: Spells
   portal: { x: number; z: number; t: number } | null = null
   events: GameEvent[] = []
   time = 0
@@ -134,6 +147,8 @@ export class World {
   private portalClock = 0
   private entered = false
   private refuseClock = 0
+  /** Обелиск, у которого стоит герой; открыт ли он уже и сколько длится затишье. */
+  private near = { index: -1, offered: false, warned: false, calm: 0 }
   /** Мебель и стоящие сундуки: всё, что мешает ходить, кроме стен. */
   private obstacles: Collider[] = []
   private blocked: Uint8Array
@@ -142,10 +157,13 @@ export class World {
     this.seed = seed
     this.level = typeof level === 'object' ? level : level === 'jungle' ? buildJungle() : buildDungeon()
     this.crystals = this.level.crystals.map((c) => ({ ...c, charge: TUNING.crystal.charge }))
+    this.obelisks = this.level.obelisks.map((o) => ({ ...o, used: false }))
+    this.spells = spellsAt(carry.levels)
     const s = this.level.spawn
     this.player = { x: s.x, z: s.z, px: s.x, pz: s.z, vx: 0, vz: 0, rot: Math.PI, hp: TUNING.player.hp, cooldown: 0, sinceHurt: 99, dead: false, mana: TUNING.player.mana,
       channel: false, meteorCd: 0, lightningCd: 0, shieldCd: 0, teleportCd: 0, shield: 0, poison: 0,
-      orbs: carry.orbs, armor: carry.armor, items: [...carry.items] }
+      orbs: { ...carry.orbs }, levels: { ...carry.levels }, armor: carry.armor, items: [...carry.items] }
+    this.player.mana = this.maxMana
     this.enemies = this.level.enemies.map(({ x, z, kind }) => ({
       id: this.nextId++, kind, burn: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: TUNING.enemies[kind].hp,
       state: 'idle', timer: 1 + this.rand() * 4, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
@@ -157,9 +175,11 @@ export class World {
   }
 
   /** Множитель силы фаербола от съеденных сфер. */
-  get power() { return 1 + this.player.orbs * TUNING.loot.bonus }
+  get power() { return 1 + this.player.orbs.fire * TUNING.orb.fire }
+  get maxMana() { return TUNING.player.mana + this.player.orbs.mana * TUNING.orb.mana }
+  get manaRegen() { return TUNING.player.manaRegen * (1 + this.player.orbs.regen * TUNING.orb.regen) }
 
-  get carry(): Carry { const { orbs, armor, items } = this.player; return { orbs, armor, items: [...items] } }
+  get carry(): Carry { const { orbs, levels, armor, items } = this.player; return { orbs: { ...orbs }, levels: { ...levels }, armor, items: [...items] } }
 
   get alive() { return this.enemies.reduce((n, e) => n + (e.state === 'dead' ? 0 : 1), 0) }
 
@@ -183,6 +203,7 @@ export class World {
     this.stepLoot(dt)
     this.stepCrystals(dt)
     this.stepPortal(dt)
+    this.stepObelisks(dt)
     if (!this.won && !this.player.dead && this.alive === 0) {
       this.won = true
       this.events.push({ type: 'win' })
@@ -200,9 +221,9 @@ export class World {
     const p = this.player, T = TUNING.player
     p.px = p.x; p.pz = p.z
     let mx = 0, mz = 0
-    const F = TUNING.flame
+    const F = this.spells.flame
     p.channel = !p.dead && input.flame && p.mana >= (p.channel ? F.cost * dt : F.minMana)
-    if (!p.dead) p.mana = Math.max(0, Math.min(T.mana, p.mana + (T.manaRegen - (p.channel ? F.cost : 0)) * dt))
+    if (!p.dead) p.mana = Math.max(0, Math.min(this.maxMana, p.mana + (this.manaRegen - (p.channel ? F.cost : 0)) * dt))
     p.lightningCd = Math.max(0, p.lightningCd - dt)
     p.shieldCd = Math.max(0, p.shieldCd - dt)
     p.teleportCd = Math.max(0, p.teleportCd - dt)
@@ -236,13 +257,13 @@ export class World {
 
     p.cooldown = Math.max(0, p.cooldown - dt)
     if (p.dead) return
-    if (input.shield && p.shieldCd === 0 && p.shield < TUNING.shield.capacity && this.pay(TUNING.shield.cost)) this.castShield()
+    if (input.shield && p.shieldCd === 0 && p.shield < this.spells.shield.capacity && this.pay(this.spells.shield.cost)) this.castShield()
     if (input.teleport && p.teleportCd === 0) this.castTeleport(input)
     if (p.channel) this.burn(dt)
     else if (input.flame && p.mana < F.minMana) this.refuse('noMana')
-    else if (input.meteor && p.meteorCd === 0) { if (this.pay(TUNING.meteor.cost)) this.castMeteor(input) }
+    else if (input.meteor && p.meteorCd === 0) { if (this.pay(this.spells.meteor.cost)) this.castMeteor(input) }
     else if (input.lightning && p.lightningCd === 0) this.castLightning(input)
-    else if (input.fire && p.cooldown === 0 && this.pay(TUNING.fireball.cost)) this.cast(input)
+    else if (input.fire && p.cooldown === 0 && this.pay(this.spells.fireball.cost)) this.cast(input)
   }
 
   /** Списывает ману; если её не хватает, сообщает об этом и возвращает false. */
@@ -259,7 +280,7 @@ export class World {
   }
 
   private castShield() {
-    const S = TUNING.shield, p = this.player
+    const S = this.spells.shield, p = this.player
     p.shieldCd = S.cooldown
     p.shield = S.capacity
     this.events.push({ type: 'shieldUp' })
@@ -267,7 +288,7 @@ export class World {
 
   /** Маг мгновенно оказывается под курсором; если там стена или темнота — у последней видимой точки перед ней. */
   private castTeleport(input: Input) {
-    const T = TUNING.teleport, p = this.player, r = TUNING.player.radius
+    const T = this.spells.teleport, p = this.player, r = TUNING.player.radius
     const dx = input.aimX - p.x, dz = input.aimZ - p.z, d = Math.hypot(dx, dz) || 1
     const reach = Math.min(d, T.range, this.level.grid.raycast(p.x, p.z, dx / d, dz / d, T.range + 2) - r - 0.05)
     const spot = this.landing(dx / d, dz / d, reach, r)
@@ -277,7 +298,12 @@ export class World {
     // Прошлое положение тоже переносим, иначе картинка протащит мага по прямой.
     p.px = p.x; p.pz = p.z
     p.teleportCd = T.cooldown
-    this.events.push({ type: 'teleport', fromX, fromZ, x: p.x, z: p.z })
+    this.events.push({ type: 'teleport', wave: T.wave ? T.waveRadius : 0, fromX, fromZ, x: p.x, z: p.z })
+    if (!T.wave) return
+    for (const e of this.enemies) {
+      const ex = e.x - p.x, ez = e.z - p.z, far = Math.hypot(ex, ez) || 1
+      if (e.state !== 'dead' && far < T.waveRadius + TUNING.enemies[e.kind].radius && this.level.grid.lineOfSight(p.x, p.z, e.x, e.z)) this.hurtEnemy(e, T.wave, ex / far, ez / far)
+    }
   }
 
   /** Свободное место в конце прыжка; если там тесно (мебель у стены), пробуем всё ближе к магу. */
@@ -296,7 +322,7 @@ export class World {
 
   /** Молния бьёт видимого врага, ближайшего к курсору, и прыгает дальше по соседям. */
   private castLightning(input: Input) {
-    const L = TUNING.lightning, p = this.player, { grid } = this.level
+    const L = this.spells.lightning, p = this.player, { grid } = this.level
     const nearest = (x: number, z: number, max: number, fromX: number, fromZ: number, skip: Enemy[]) => {
       let best: Enemy | null = null, bestD = max
       for (const e of this.enemies) {
@@ -327,7 +353,7 @@ export class World {
   }
 
   private cast(input: Input) {
-    const p = this.player, F = TUNING.fireball
+    const p = this.player, F = this.spells.fireball
     let dx = input.aimX - p.x, dz = input.aimZ - p.z
     const d = Math.hypot(dx, dz)
     if (d < 0.05) { dx = Math.sin(p.rot); dz = Math.cos(p.rot) } else { dx /= d; dz /= d }
@@ -342,7 +368,7 @@ export class World {
 
   /** Струя огня: наносит урон всем в расширяющейся полосе перед магом. */
   private burn(dt: number) {
-    const F = TUNING.flame, p = this.player
+    const F = this.spells.flame, p = this.player
     this.flameClock += dt
     if (this.flameClock < F.tick) return
     this.flameClock -= F.tick
@@ -365,7 +391,7 @@ export class World {
 
   /** Метеор падает туда, куда смотрит курсор, но только в видимую точку. */
   private castMeteor(input: Input) {
-    const M = TUNING.meteor, p = this.player
+    const M = this.spells.meteor, p = this.player
     const dx = input.aimX - p.x, dz = input.aimZ - p.z, d = Math.hypot(dx, dz) || 1
     const reach = Math.max(0, Math.min(d, M.range, this.level.grid.raycast(p.x, p.z, dx / d, dz / d, M.range + 1) - 0.8))
     const x = p.x + (dx / d) * reach, z = p.z + (dz / d) * reach
@@ -375,7 +401,7 @@ export class World {
   }
 
   private stepMeteors(dt: number) {
-    const M = TUNING.meteor
+    const M = this.spells.meteor
     this.meteors = this.meteors.filter((m) => {
       m.t += dt
       if (m.t < M.delay) return true
@@ -409,7 +435,7 @@ export class World {
 
   /** Рядом с кристаллом мана быстро перетекает к магу, а сам кристалл потом медленно заряжается. */
   private stepCrystals(dt: number) {
-    const C = TUNING.crystal, p = this.player, max = TUNING.player.mana
+    const C = TUNING.crystal, p = this.player, max = this.maxMana
     this.draining = -1
     this.crystals.forEach((c, i) => {
       const near = !p.dead && this.draining < 0 && Math.hypot(c.x - p.x, c.z - p.z) < C.range
@@ -453,6 +479,33 @@ export class World {
     return { x: p.x, z: p.z }
   }
 
+  /** Герой у неиспользованного обелиска: предлагаем выбор, когда рядом спокойно. */
+  private stepObelisks(dt: number) {
+    const O = TUNING.obelisk, p = this.player, n = this.near
+    const index = p.dead ? -1 : this.obelisks.findIndex((o) => !o.used && Math.hypot(o.x - p.x, o.z - p.z) < O.range)
+    if (index !== n.index) this.near = { index, offered: false, warned: false, calm: 0 }
+    if (index < 0 || this.near.offered) return
+    const danger = this.enemies.some((e) => e.state !== 'dead' && e.state !== 'idle' && e.state !== 'wander' && Math.hypot(e.x - p.x, e.z - p.z) < O.danger && this.level.grid.lineOfSight(e.x, e.z, p.x, p.z))
+    if (danger) {
+      this.near.calm = 0
+      if (!this.near.warned) { this.near.warned = true; this.events.push({ type: 'obeliskBusy' }) }
+    } else if ((this.near.calm += dt) >= O.calm) {
+      this.near.offered = true
+      this.events.push({ type: 'obelisk', index })
+    }
+  }
+
+  /** Тратит обелиск, у которого стоит герой, на заклинание. false — нельзя: обелиск далеко или пуст, либо уровень уже высший. */
+  upgrade(index: number, spell: SpellId): boolean {
+    const o = this.obelisks[index], p = this.player
+    if (!o || o.used || p.dead || p.levels[spell] >= MAX_LEVEL || Math.hypot(o.x - p.x, o.z - p.z) >= TUNING.obelisk.range) return false
+    o.used = true
+    p.levels[spell]++
+    this.spells = spellsAt(p.levels)
+    this.events.push({ type: 'upgrade', spell, x: o.x, z: o.z })
+    return true
+  }
+
   private stepLoot(dt: number) {
     const L = TUNING.loot, p = this.player
     for (const c of this.chests) {
@@ -468,8 +521,8 @@ export class World {
       const dx = p.x - o.x, dz = p.z - o.z, d = Math.hypot(dx, dz)
       if (o.t < 0.5 || p.dead) return true
       if (d < L.pickup) {
-        p.orbs++
-        this.events.push({ type: 'orbEaten', x: o.x, z: o.z })
+        p.orbs[o.kind]++
+        this.events.push({ type: 'orbEaten', kind: o.kind, x: o.x, z: o.z })
         return false
       }
       if (d < L.magnet && this.level.grid.lineOfSight(o.x, o.z, p.x, p.z)) {
@@ -492,7 +545,7 @@ export class World {
     if (c.hp > 0) { this.events.push({ type: 'chestHit', x: c.x, z: c.z }); return }
     this.chests = this.chests.filter((q) => q !== c)
     this.rebuildObstacles()
-    this.orbs.push({ id: this.nextId++, x: c.x, z: c.z, t: 0 })
+    this.orbs.push({ id: this.nextId++, kind: ORB_KINDS[Math.floor(this.rand() * ORB_KINDS.length)], x: c.x, z: c.z, t: 0 })
     this.events.push({ type: 'chestBreak', x: c.x, z: c.z })
   }
 
@@ -511,7 +564,7 @@ export class World {
   }
 
   private stepFireballs(dt: number) {
-    const F = TUNING.fireball
+    const F = this.spells.fireball
     this.fireballs = this.fireballs.filter((f) => {
       f.px = f.x; f.pz = f.z
       f.life -= dt
@@ -538,7 +591,7 @@ export class World {
   }
 
   private explode(f: Fireball, direct?: Enemy) {
-    const F = TUNING.fireball, k = this.power
+    const F = this.spells.fireball, k = this.power
     // Точка чуть позади снаряда, чтобы взрыв не оказался внутри стены.
     const x = f.x - f.dx * 0.3, z = f.z - f.dz * 0.3
     this.events.push({ type: 'explode', x, z })
@@ -556,7 +609,7 @@ export class World {
   }
 
   private hurtEnemy(e: Enemy, dmg: number, dx: number, dz: number) {
-    const T = TUNING.enemies[e.kind], knock = TUNING.fireball.knock
+    const T = TUNING.enemies[e.kind], knock = this.spells.fireball.knock
     e.hp -= dmg
     if (e.hp <= 0) { this.kill(e, dx, dz, knock); return }
     e.vx = dx * knock * T.push
@@ -631,7 +684,7 @@ export class World {
           this.events.push({ type: 'enemyAttack', id: e.id })
           break
         }
-        const dir = this.steer(e), v = T.run * (e.burn > 0 ? TUNING.flame.slow : 1)
+        const dir = this.steer(e), v = T.run * (e.burn > 0 ? this.spells.flame.slow : 1)
         mx = dir.x * v; mz = dir.z * v
         if (dir.x || dir.z) face = heading(dir.x, dir.z)
         break

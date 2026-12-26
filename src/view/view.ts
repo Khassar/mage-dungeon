@@ -9,10 +9,10 @@ import { TUNING, angleDelta, type Enemy, type GameEvent, type World } from '../s
 import { Actor, ClipLibrary, type Body } from './actor.ts'
 import type { Assets } from './assets.ts'
 import { TORCH_Y, buildDungeon } from './dungeon.ts'
-import { BOLT_LIGHT, Effects, FIRE_LIGHT, ORB_LIGHT, makeFireballMesh, makeMeteorMesh, makeOrbMesh } from './effects.ts'
+import { BOLT_LIGHT, Effects, FIRE_LIGHT, RUNE_LIGHT, orbLight, makeFireballMesh, makeMeteorMesh, makeOrbMesh } from './effects.ts'
 import { GOBLIN_SCALE } from './goblin.ts'
 import { buildJungleView } from './jungle.ts'
-import { MANA_LIGHT, PORTAL_LIGHT, ForceField, PortalView, makeCrystal, wear } from './magic.ts'
+import { MANA_LIGHT, PORTAL_LIGHT, ForceField, PortalView, makeCrystal, makeObelisk, wear } from './magic.ts'
 import { adoptModel, withVision } from './materials.ts'
 import { REPTILE_SCALE } from './reptile.ts'
 import { Snake } from './snake.ts'
@@ -69,6 +69,7 @@ export class GameView {
   private chests = new Map<number, THREE.Object3D>()
   private orbs = new Map<number, THREE.Object3D>()
   private crystals: (ReturnType<typeof makeCrystal> & { x: number; z: number })[] = []
+  private obelisks: (ReturnType<typeof makeObelisk> & { x: number; z: number; k: number })[] = []
   private field = new ForceField()
   private mageMats: { m: THREE.MeshLambertMaterial; base: THREE.Color; k: number }[] = []
   private pain = 0
@@ -124,7 +125,7 @@ export class GameView {
   /** Собираем все шейдеры заранее, чтобы первый выстрел не дёргал картинку. */
   private warmUp() {
     const warm = makeMeteorMesh(1), sample = new THREE.Group()
-    sample.add(makeFireballMesh(), makeOrbMesh(), warm.rock, warm.mark)
+    sample.add(makeFireballMesh(), makeOrbMesh('fire'), warm.rock, warm.mark)
     this.scene.add(sample)
     this.renderer.setRenderTarget(this.composer.readBuffer)
     this.renderer.compile(this.scene, this.camera)
@@ -164,7 +165,13 @@ export class GameView {
     }
     this.vision = place.vision
     this.vision.activate()
-    for (const c of this.crystals) this.scene.remove(c.mesh)
+    for (const c of [...this.crystals, ...this.obelisks]) this.scene.remove(c.mesh)
+    this.obelisks = level.obelisks.map((o) => {
+      const v = { ...makeObelisk(), ...o, k: 1 }
+      v.mesh.position.set(o.x, 0, o.z)
+      this.scene.add(v.mesh)
+      return v
+    })
     this.crystals = level.crystals.map((c, i) => {
       const v = { ...makeCrystal(), ...c }
       v.mesh.position.set(c.x, 0, c.z)
@@ -255,6 +262,11 @@ export class GameView {
       } else if (ev.type === 'teleport') {
         this.effects.teleport(ev.fromX, ev.fromZ, 0.15)
         this.effects.teleport(ev.x, ev.z, 0.3)
+        if (ev.wave) { this.effects.wave(ev.x, ev.z, ev.wave); this.shake = Math.max(this.shake, 0.3) }
+      } else if (ev.type === 'upgrade') {
+        this.effects.upgrade(ev.x, ev.z, p.x, p.z)
+        this.mage.play('Spellcast_Raise', { speed: 1.8, from: 0.2, once: true, fade: 0.1, restart: true }, ['upper'])
+        this.castHold = 0.9
       } else if (ev.type === 'portalEnter') {
         this.effects.teleport(p.x, p.z)
         this.mage.root.visible = false
@@ -294,12 +306,12 @@ export class GameView {
         this.mage.play('Spellcast_Raise', { speed: 2.4, from: 0.35, once: true, fade: 0.08, restart: true }, ['upper'])
         this.castHold = 0.7
       } else if (ev.type === 'meteorLand') {
-        this.effects.meteor(ev.x, ev.z, TUNING.meteor.radius)
+        this.effects.meteor(ev.x, ev.z, this.world.spells.meteor.radius)
         this.shake = 0.95
       } else if (ev.type === 'chestHit' || ev.type === 'chestBreak') {
         this.effects.splinters(ev.x, ev.z)
       } else if (ev.type === 'orbEaten') {
-        this.effects.absorb(this.world.player.x, this.world.player.z)
+        this.effects.absorb(p.x, p.z, ev.kind)
       } else if (ev.type === 'playerHit') {
         this.shake = Math.max(this.shake, 0.3)
         // Мага дёргает, он вспыхивает красным, а кровь летит от удара.
@@ -432,7 +444,7 @@ export class GameView {
 
   /** Огонь из обеих ладоней и свет вдоль струи. */
   private updateFlame(dt: number): LightSpec[] {
-    const p = this.world.player, F = TUNING.flame, { grid } = this.world.level
+    const p = this.world.player, F = this.world.spells.flame, { grid } = this.world.level
     if (!p.channel) return []
     this.mage.root.updateWorldMatrix(true, true)
     const reach = (a: number) => grid.raycast(p.x, p.z, Math.sin(a), Math.cos(a), F.range + 2)
@@ -442,16 +454,24 @@ export class GameView {
     return [0.18, 0.5, 0.85].map((k) => ({ x: p.x + Math.sin(p.rot) * len * k, z: p.z + Math.cos(p.rot) * len * k, color: FIRE_LIGHT, intensity: 1.7 * flicker, radius: 9 }))
   }
 
-  /** Щиты, кристаллы маны и портал. */
+  /** Щиты, кристаллы маны, обелиски и портал. */
   private updateMagic(dt: number, px: number, pz: number): LightSpec[] {
     const { player: p, crystals, draining, portal, level } = this.world, lights: LightSpec[] = []
-    this.field.update(dt, this.time, px, pz, p.dead ? 0 : p.shield / TUNING.shield.capacity)
+    this.field.update(dt, this.time, px, pz, p.dead ? 0 : p.shield / this.world.spells.shield.capacity)
     if (p.shield > 0) lights.push({ x: px, z: pz, color: MANA_LIGHT, intensity: 0.5, radius: 7 })
 
     this.crystals.forEach((c, i) => {
       const k = crystals[i].charge / TUNING.crystal.charge, pulse = i === draining ? 0.75 + 0.5 * Math.sin(this.time * 22) : 1 + 0.12 * Math.sin(this.time * 2 + i)
       c.glow(k * pulse)
       if (Math.hypot(c.x - px, c.z - pz) < 36) lights.push({ x: c.x, z: c.z, color: MANA_LIGHT, intensity: 0.25 + 1.7 * k * pulse, radius: 9 })
+    })
+    this.obelisks.forEach((o, i) => {
+      const { used } = this.world.obelisks[i]
+      o.k = Math.max(0, Math.min(1, o.k + (used ? -dt : dt)))
+      o.glow(o.k, this.time)
+      if (Math.hypot(o.x - px, o.z - pz) > 38 || o.k === 0) return
+      lights.push({ x: o.x, z: o.z, color: RUNE_LIGHT, intensity: (2 + 0.3 * Math.sin(this.time * 2.4)) * o.k, radius: 12 })
+      if (!used && Math.random() < dt * 14) this.effects.rune(o.x, o.z)
     })
     if (draining >= 0) {
       const c = this.crystals[draining]
@@ -468,7 +488,7 @@ export class GameView {
   }
 
   private updateMeteors(): LightSpec[] {
-    const M = TUNING.meteor, live = this.world.meteors
+    const M = this.world.spells.meteor, live = this.world.meteors
     for (const m of live) {
       let v = this.meteors.get(m.id)
       if (!v) {
@@ -510,14 +530,14 @@ export class GameView {
     for (const [id, o] of this.chests) if (!chests.some((c) => c.id === id)) { this.scene.remove(o); this.chests.delete(id) }
     for (const b of orbs) {
       let o = this.orbs.get(b.id)
-      if (!o) { o = makeOrbMesh(); this.orbs.set(b.id, o); this.scene.add(o) }
+      if (!o) { o = makeOrbMesh(b.kind); this.orbs.set(b.id, o); this.scene.add(o) }
       const k = Math.min(1, b.t / 0.4)
       o.position.set(b.x, 0.5 + k * 0.6 + Math.sin(this.time * 3 + b.id) * 0.12, b.z)
       o.rotation.set(this.time, this.time * 1.7, 0)
       o.scale.setScalar(k * (1 + Math.sin(this.time * 6) * 0.08))
     }
     for (const [id, o] of this.orbs) if (!orbs.some((b) => b.id === id)) { this.scene.remove(o); this.orbs.delete(id) }
-    return orbs.map((b) => ({ x: b.x, z: b.z, color: ORB_LIGHT, intensity: 1.5 + Math.sin(this.time * 6) * 0.2, radius: 8 }))
+    return orbs.map((b) => ({ x: b.x, z: b.z, color: orbLight(b.kind), intensity: 1.5 + Math.sin(this.time * 6) * 0.2, radius: 8 }))
   }
 
   private updateBalls(dt: number, alpha: number): LightSpec[] {
@@ -530,7 +550,7 @@ export class GameView {
       const x = f.px + (f.x - f.px) * alpha, z = f.pz + (f.z - f.pz) * alpha
       b.position.set(x, AIM_Y, z)
       b.rotation.set(this.time * 9, this.time * 13, 0)
-      b.scale.setScalar(this.world.power)
+      b.scale.setScalar(this.world.power * Math.sqrt(this.world.spells.fireball.damage / TUNING.fireball.damage))
       const n = Math.random() < dt * 90 - 1 ? 2 : 1
       for (let i = 0; i < n; i++) this.effects.trail(x - f.dx * 0.3 * (i + 1), AIM_Y, z - f.dz * 0.3 * (i + 1))
       lights.push({ x, z, color: FIRE_LIGHT, intensity: 3.6, radius: 12 })

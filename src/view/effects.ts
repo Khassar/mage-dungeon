@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import type { OrbKind } from '../sim/world.ts'
 import { withVision } from './materials.ts'
 import type { LightSpec } from './vision.ts'
 
@@ -18,7 +19,14 @@ const BONE = new THREE.Color(0.55, 0.5, 0.4)
 const STONE = new THREE.Color(0.09, 0.075, 0.065)
 const WOOD = new THREE.Color(0.32, 0.12, 0.05)
 const GOLD = new THREE.Color(1.1, 0.65, 0.12)
-const ORB = new THREE.Color(3.4, 0.5, 1.3)
+const RUNE = new THREE.Color(2.2, 0.9, 4.2)
+const DUSK = new THREE.Color(0.2, 0.02, 0.5)
+/** Цвета сфер: ядро, оболочка и свет вокруг. */
+const ORBS: Record<OrbKind, { core: THREE.Color; shell: THREE.Color; light: THREE.Color }> = {
+  fire: { core: new THREE.Color(3.4, 0.5, 1.3), shell: new THREE.Color(1.6, 0.2, 0.7), light: new THREE.Color(1, 0.3, 0.55) },
+  mana: { core: new THREE.Color(0.5, 1.5, 4.2), shell: new THREE.Color(0.15, 0.6, 2), light: new THREE.Color(0.3, 0.55, 1) },
+  regen: { core: new THREE.Color(0.4, 3, 1.5), shell: new THREE.Color(0.1, 1.3, 0.6), light: new THREE.Color(0.25, 1, 0.55) },
+}
 const MANA = new THREE.Color(0.5, 1.6, 4.5)
 const DEEP = new THREE.Color(0.02, 0.06, 0.5)
 const BOLT = new THREE.Color(1.6, 2.6, 6)
@@ -27,7 +35,8 @@ const ICHOR = new THREE.Color(0.05, 0.2, 0.05)
 const BLOOD = new THREE.Color(0.32, 0.01, 0.01)
 export const BOLT_LIGHT = new THREE.Color(0.55, 0.72, 1)
 export const FIRE_LIGHT = new THREE.Color(1, 0.48, 0.16)
-export const ORB_LIGHT = new THREE.Color(1, 0.3, 0.55)
+export const orbLight = (kind: OrbKind) => ORBS[kind].light
+export const RUNE_LIGHT = new THREE.Color(0.62, 0.34, 1)
 const RING = new THREE.RingGeometry(0.86, 1, 56).rotateX(-Math.PI / 2)
 const DISC = new THREE.CircleGeometry(1, 11).rotateX(-Math.PI / 2)
 
@@ -149,15 +158,47 @@ export class Effects {
       const a = Math.random() * Math.PI * 2, v = 3 + Math.random() * 8
       this.emit({ x, y: 0.4, z, vx: Math.cos(a) * v, vy: 5 + Math.random() * 8, vz: Math.sin(a) * v, max: 0.9 + Math.random() * 0.7, size: 0.1 + Math.random() * 0.22, drag: 0.6, gravity: 20, from: STONE, to: STONE })
     }
-    const ring = new THREE.Mesh(RING, withVision(new THREE.MeshBasicMaterial({ color: FIRE, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), 'actor'))
-    ring.position.set(x, 0.25, z)
-    this.rings.push({ mesh: ring, t: 0, life: 0.5, size: radius * 1.25 })
+    this.ring(x, z, radius * 1.25, FIRE)
     const scorch = new THREE.Mesh(DISC, withVision(new THREE.MeshBasicMaterial({ color: 0x050302, transparent: true, depthWrite: false }), 'world'))
     scorch.position.set(x, 0.05 + Math.random() * 0.01, z)
     scorch.rotation.y = Math.random() * 6
     scorch.scale.setScalar(radius * 0.72)
     this.scorches.push({ mesh: scorch, t: 0 })
-    this.group.add(ring, scorch)
+    this.group.add(scorch)
+  }
+
+  /** Кольцо, разбегающееся по полу. */
+  private ring(x: number, z: number, size: number, color: THREE.Color) {
+    const mesh = new THREE.Mesh(RING, withVision(new THREE.MeshBasicMaterial({ color, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), 'actor'))
+    mesh.position.set(x, 0.25, z)
+    this.rings.push({ mesh, t: 0, life: 0.5, size })
+    this.group.add(mesh)
+  }
+
+  /** Ударная волна улучшенного телепорта. */
+  wave(x: number, z: number, radius: number) {
+    this.ring(x, z, radius, MANA)
+    for (let i = 0; i < 36; i++) {
+      const a = (i / 36) * Math.PI * 2
+      this.emit({ x, y: 0.4, z, vx: Math.cos(a) * radius * 5, vy: 1 + Math.random() * 2, vz: Math.sin(a) * radius * 5, max: 0.3 + Math.random() * 0.15, size: 0.12 + Math.random() * 0.1, drag: 3, from: MANA, to: DEEP })
+    }
+  }
+
+  /** Огоньки, поднимающиеся от действующего обелиска. */
+  rune(x: number, z: number) {
+    const a = Math.random() * Math.PI * 2, r = 0.8 + Math.random() * 0.9
+    this.emit({ x: x + Math.cos(a) * r, y: 0.1, z: z + Math.sin(a) * r, vy: 0.8 + Math.random() * 1.2, max: 1 + Math.random() * 0.8, size: 0.04 + Math.random() * 0.06, from: RUNE, to: DUSK })
+  }
+
+  /** Сила обелиска перетекает к герою. */
+  upgrade(fromX: number, fromZ: number, x: number, z: number) {
+    this.flashes.push({ x, z, t: 0, power: 1.3, color: RUNE_LIGHT })
+    this.ring(x, z, 3.2, RUNE)
+    for (let i = 0; i < 90; i++) {
+      const life = 0.35 + Math.random() * 0.5, y = 0.6 + Math.random() * 3
+      this.emit({ x: fromX + (Math.random() - 0.5) * 0.8, y, z: fromZ + (Math.random() - 0.5) * 0.8, vx: (x - fromX) / life, vy: (1.2 - y) / life, vz: (z - fromZ) / life, max: life, size: 0.07 + Math.random() * 0.1, from: RUNE, to: DUSK })
+    }
+    this.sparks(x, 1.2, z, 40, RUNE, 6, DUSK)
   }
 
   /** Цепная молния: первая точка — рука мага, остальные — цели по порядку. */
@@ -281,11 +322,12 @@ export class Effects {
     }
   }
 
-  absorb(x: number, z: number) {
-    this.flashes.push({ x, z, t: 0, power: 1.2, color: ORB_LIGHT })
+  absorb(x: number, z: number, kind: OrbKind = 'fire') {
+    const { core, light } = ORBS[kind]
+    this.flashes.push({ x, z, t: 0, power: 1.2, color: light })
     for (let i = 0; i < 40; i++) {
       const a = (i / 40) * Math.PI * 2
-      this.emit({ x: x + Math.cos(a) * 0.9, y: 0.1 + Math.random() * 0.5, z: z + Math.sin(a) * 0.9, vx: -Math.cos(a) * 1.2, vy: 2.5 + Math.random() * 3, vz: -Math.sin(a) * 1.2, max: 0.5 + Math.random() * 0.4, size: 0.09 + Math.random() * 0.08, from: ORB, to: EMBER })
+      this.emit({ x: x + Math.cos(a) * 0.9, y: 0.1 + Math.random() * 0.5, z: z + Math.sin(a) * 0.9, vx: -Math.cos(a) * 1.2, vy: 2.5 + Math.random() * 3, vz: -Math.sin(a) * 1.2, max: 0.5 + Math.random() * 0.4, size: 0.09 + Math.random() * 0.08, from: core, to: kind === 'fire' ? EMBER : DEEP })
     }
   }
 
@@ -381,12 +423,12 @@ export function makeMeteorMesh(radius: number) {
   return { rock, mark, fill }
 }
 
-const ORB_PARTS = [
-  { geo: new THREE.IcosahedronGeometry(0.24, 1), mat: withVision(new THREE.MeshBasicMaterial({ color: ORB }), 'actor') },
-  { geo: new THREE.IcosahedronGeometry(0.42), mat: withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 0.2, 0.7), transparent: true, opacity: 0.4, depthWrite: false }), 'actor') },
-]
-export function makeOrbMesh(): THREE.Object3D {
-  const g = new THREE.Group()
-  for (const { geo, mat } of ORB_PARTS) g.add(new THREE.Mesh(geo, mat))
+const orbMat = (color: THREE.Color, opacity = 1) => withVision(new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }), 'actor')
+const ORB_CORE = new THREE.IcosahedronGeometry(0.24, 1), ORB_SHELL = new THREE.IcosahedronGeometry(0.42)
+const orbMats = ({ core, shell }: { core: THREE.Color; shell: THREE.Color }) => [orbMat(core), orbMat(shell, 0.4)]
+const ORB_MATS: Record<OrbKind, THREE.Material[]> = { fire: orbMats(ORBS.fire), mana: orbMats(ORBS.mana), regen: orbMats(ORBS.regen) }
+export function makeOrbMesh(kind: OrbKind): THREE.Object3D {
+  const g = new THREE.Group(), [core, shell] = ORB_MATS[kind]
+  g.add(new THREE.Mesh(ORB_CORE, core), new THREE.Mesh(ORB_SHELL, shell))
   return g
 }

@@ -58,12 +58,12 @@ await page.evaluate('game.world.player.mana = 100')
 await page.keyboard.press('e', { delay: 400 })
 await until('game.world.player.meteorCd > 0')
 await until('game.sfx.played.meteor_fall && game.sfx.played.meteor_hit')
-await page.evaluate(`(() => { const w = game.world, p = w.player; w.orbs.push({ id: 5000, x: p.x + 1, z: p.z, t: 0 }) })()`)
-await until(`game.world.player.orbs === 1 && document.getElementById('power').textContent === 'Фаербол +5%'`)
+await page.evaluate(`(() => { const w = game.world, p = w.player; w.orbs.push({ id: 5000, kind: 'fire', x: p.x + 1, z: p.z, t: 0 }) })()`)
+await until(`game.world.player.orbs.fire === 1 && document.getElementById('power').textContent === 'Фаербол +5%'`)
 await until('game.sfx.played.power_up')
 console.log('струя, метеор, сфера: ok')
 await page.keyboard.press('r')
-await until('game.world.player.orbs === 0')
+await until('game.world.player.orbs.fire === 0')
 
 // «Вверх» и «вправо» должны быть вверх и вправо на экране в обоих ракурсах.
 for (const view of ['диагональ', 'прямо']) {
