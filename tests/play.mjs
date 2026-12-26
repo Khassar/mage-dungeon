@@ -1,0 +1,111 @@
+// Проверка настоящего управления (клавиши и мышь) и стоимости кадра на процессоре: node tests/play.mjs
+import assert from 'node:assert/strict'
+import { chromium } from 'playwright'
+
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+const page = await browser.newPage({ viewport: { width: 480, height: 270 } })
+const errors = []
+page.on('pageerror', (e) => errors.push(e.message))
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
+await page.goto('http://localhost:5173/')
+await page.waitForFunction('window.game')
+const until = (js) => page.waitForFunction(js, null, { timeout: 15000 })
+const x0 = await page.evaluate('game.world.player.x')
+
+await page.keyboard.down('d')
+await until(`game.world.player.x > ${x0} + 2`)
+await page.keyboard.up('d')
+console.log('бег клавишей: ok')
+
+await page.mouse.move(100, 135)
+await page.mouse.down({ button: 'right' })
+await until(`game.world.player.x < ${x0} + 0.5`)
+await page.mouse.up({ button: 'right' })
+console.log('бег за курсором: ok')
+
+await page.mouse.down()
+await until('game.world.fireballs.length > 0')
+// Курсор слева от мага: при диагональной камере это направление (-x, +z) в мире.
+const shot = await page.evaluate('({ dx: game.world.fireballs[0].dx, dz: game.world.fireballs[0].dz })')
+assert.ok(shot.dx < -0.5 && shot.dz > 0.5, `фаербол летит не к курсору: ${JSON.stringify(shot)}`)
+await page.mouse.up()
+console.log('фаербол: ok')
+
+await page.evaluate(`(() => { const w = game.world, e = w.enemies[0]; w.player.hp = 5; e.x = w.player.x + 1.4; e.z = w.player.z; e.state = 'chase' })()`)
+await until(`!document.getElementById('screen').classList.contains('off')`)
+assert.equal(await page.textContent('#screen-title'), 'Вы погибли')
+await page.keyboard.press('r')
+await until('game.world.player.hp === 100 && !game.world.player.dead')
+assert.ok(await page.evaluate(`document.getElementById('screen').classList.contains('off')`))
+console.log('смерть и рестарт: ok')
+
+const heard = await page.evaluate('({ loaded: game.sfx.loaded, played: game.sfx.played })')
+for (const [name, n] of Object.entries(heard.loaded)) assert.ok(n >= 1, `нет звука ${name}`)
+for (const name of ['fireball_a', 'explosion', 'step', 'swing', 'hurt', 'defeat']) assert.ok(heard.played[name], `не прозвучал ${name}`)
+await page.keyboard.press('g')
+await page.mouse.down()
+await until('game.sfx.played.fireball_b > 1')
+await page.mouse.up()
+console.log('звуки: ok', JSON.stringify(heard.played))
+
+// Новые заклинания с клавиатуры: струя держит на месте, метеор падает под курсор.
+await page.evaluate('game.world.enemies.length = 0; game.world.won = true; game.world.player.mana = 100')
+await page.keyboard.down('q')
+await until('game.world.player.channel && game.sfx.played.flame')
+await page.keyboard.up('q')
+await until('!game.world.player.channel')
+await page.evaluate('game.world.player.mana = 100')
+await page.keyboard.press('e', { delay: 400 })
+await until('game.world.player.meteorCd > 0')
+await until('game.sfx.played.meteor_fall && game.sfx.played.meteor_hit')
+await page.evaluate(`(() => { const w = game.world, p = w.player; w.orbs.push({ id: 5000, x: p.x + 1, z: p.z, t: 0 }) })()`)
+await until(`game.world.player.orbs === 1 && document.getElementById('power').textContent === 'Фаербол +5%'`)
+await until('game.sfx.played.power_up')
+console.log('струя, метеор, сфера: ok')
+await page.keyboard.press('r')
+await until('game.world.player.orbs === 0')
+
+// «Вверх» и «вправо» должны быть вверх и вправо на экране в обоих ракурсах.
+for (const view of ['диагональ', 'прямо']) {
+  for (const [key, ax, ay] of [['w', 0, 1], ['d', 1, 0]]) {
+    const d = await page.evaluate(([key]) => new Promise((done) => {
+      const p = game.world.player, x0 = p.x = p.px = 24, z0 = p.z = p.pz = 111
+      dispatchEvent(new KeyboardEvent('keydown', { code: 'Key' + key.toUpperCase() }))
+      const t = setInterval(() => {
+        const q = game.world.player
+        if (Math.hypot(q.x - x0, q.z - z0) < 1.5) return
+        clearInterval(t)
+        dispatchEvent(new KeyboardEvent('keyup', { code: 'Key' + key.toUpperCase() }))
+        const V = game.view.camera.position.constructor
+        const a = new V(x0, 0, z0).project(game.view.camera), b = new V(q.x, 0, q.z).project(game.view.camera)
+        const w = (b.x - a.x) * game.view.camera.aspect, h = b.y - a.y, l = Math.hypot(w, h)
+        done([w / l, h / l])
+      }, 20)
+    }), [key])
+    assert.ok(d[0] * ax + d[1] * ay > 0.97, `${view}: ${key} уводит в ${d}`)
+    await page.waitForTimeout(300)
+  }
+  await page.keyboard.press('v')
+  await page.waitForTimeout(1500)
+}
+console.log('направления в обоих ракурсах: ok')
+
+await page.goto('http://localhost:5173/?manual')
+await page.waitForFunction('window.game')
+for (const level of ['dungeon', 'jungle']) console.log(`стоимость, ${level}:`, await page.evaluate((level) => {
+  window.game.start(level)
+  const G = window.game, w = G.world, g = w.level.grid
+  w.enemies.forEach((e) => { e.state = 'chase' })
+  const input = { moveX: 0, moveZ: 0, aimX: 0, aimZ: 0, fire: false }
+  let t = performance.now()
+  for (let i = 0; i < 300; i++) w.step(1 / 60, input)
+  const step = (performance.now() - t) / 300
+  t = performance.now()
+  for (let i = 0; i < 300; i++) g.visibility(30 + i * 0.01, 60, 1.9)
+  const vis = (performance.now() - t) / 300
+  G.view.renderer.info.autoReset = false; G.view.renderer.info.reset(); G.run(1 / 60)
+  const r = G.view.renderer.info.render
+  return { 'логика мс/шаг': +step.toFixed(3), 'обзор мс': +vis.toFixed(3), 'вызовов отрисовки': r.calls, треугольников: r.triangles }
+}, level))
+assert.deepEqual(errors, [])
+await browser.close()

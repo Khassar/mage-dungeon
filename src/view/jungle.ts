@@ -1,0 +1,178 @@
+import * as THREE from 'three'
+import { CELL } from '../sim/grid.ts'
+import type { Level } from '../sim/level.ts'
+import { withVision } from './materials.ts'
+import { sculpt, tinted, type Part } from './shapes.ts'
+
+const HEIGHT = 3.1
+
+function rng(seed: number) {
+  return () => {
+    seed = (seed * 1664525 + 1013904223) >>> 0
+    return seed / 4294967296
+  }
+}
+
+/** Плавный шум 0…1 для пятен травы и земли. */
+function patches(x: number, z: number) {
+  return 0.5 + 0.25 * Math.sin(x * 0.31 + Math.sin(z * 0.23) * 1.7) + 0.25 * Math.sin(z * 0.37 + Math.sin(x * 0.19) * 2.1)
+}
+
+function makeRock(): THREE.BufferGeometry {
+  const g = new THREE.IcosahedronGeometry(1.15, 1), p = g.attributes.position
+  for (let i = 0; i < p.count; i++) {
+    const k = 0.8 + 0.32 * Math.abs(Math.sin(p.getX(i) * 5.1 + p.getY(i) * 7.3 + p.getZ(i) * 3.7))
+    p.setXYZ(i, p.getX(i) * k, Math.max(-0.1, p.getY(i) * k * 0.85 + 0.25), p.getZ(i) * k)
+  }
+  const moss = new THREE.IcosahedronGeometry(1)
+  return sculpt([
+    { geo: g, color: 0x6f7568 },
+    { geo: moss, color: 0x5c8a2e, at: [0.2, 0.92, 0.1], scale: [0.6, 0.2, 0.5] },
+    { geo: moss, color: 0x47732a, at: [-0.7, 0.4, 0.5], scale: [0.35, 0.25, 0.35] },
+  ])
+}
+
+function makeLog(): THREE.BufferGeometry {
+  const parts: Part[] = [
+    { geo: new THREE.CylinderGeometry(0.48, 0.55, 3.7, 8), color: 0x5a3a22, at: [0, 0.45, 0], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.CylinderGeometry(0.4, 0.4, 3.74, 8), color: 0xb98a55, at: [0, 0.45, 0], rot: [0, 0, Math.PI / 2] },
+    { geo: new THREE.CylinderGeometry(0.12, 0.17, 0.8, 5), color: 0x4a2f1c, at: [0.7, 0.95, 0.15], rot: [0.4, 0, -0.5] },
+    { geo: new THREE.IcosahedronGeometry(1), color: 0x5c8a2e, at: [-0.5, 0.9, 0], scale: [0.8, 0.14, 0.4] },
+  ]
+  for (const [x, z, s] of [[-1.3, 0.5, 1], [-1.05, 0.62, 0.7], [1.2, -0.5, 0.9]]) {
+    parts.push({ geo: new THREE.CylinderGeometry(0.05, 0.07, 0.3, 5), color: 0xf0e2c4, at: [x, 0.55, z], scale: [s, s, s] },
+      { geo: new THREE.ConeGeometry(0.2, 0.18, 6), color: 0xd9502c, at: [x, 0.55 + 0.2 * s, z], scale: [s, s, s] })
+  }
+  return sculpt(parts)
+}
+
+/** Куст широких листьев, расходящихся от земли. */
+function makeFern(): THREE.BufferGeometry {
+  const pos: number[] = [], col: number[] = []
+  const a = new THREE.Color(0x3d8a2c), b = new THREE.Color(0x9ccc4a)
+  for (let i = 0; i < 7; i++) {
+    const an = (i / 7) * Math.PI * 2 + (i % 2) * 0.2, s = Math.sin(an), c = Math.cos(an), len = 0.8 + (i % 3) * 0.18, w = 0.17
+    const root = [0, 0.05, 0], mid = [s * len * 0.55, 0.5, c * len * 0.55], tip = [s * len, 0.28, c * len]
+    const l = [mid[0] + c * w, 0.44, mid[2] - s * w], r = [mid[0] - c * w, 0.44, mid[2] + s * w]
+    for (const [tri, colors] of [[[root, l, mid], [a, a, b]], [[root, mid, r], [a, b, a]], [[l, tip, mid], [a, b, b]], [[mid, tip, r], [b, b, a]]] as const) {
+      tri.forEach((p, k) => { pos.push(...p); col.push(colors[k].r, colors[k].g, colors[k].b) })
+    }
+  }
+  const g = new THREE.BufferGeometry()
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3))
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3))
+  g.computeVertexNormals()
+  return g
+}
+
+/** Джунгли: вместо стен — плотные заросли, посреди полян — стволы деревьев-великанов. */
+export function buildJungleView(level: Level): THREE.Group {
+  const group = new THREE.Group(), { grid } = level, rand = rng(11)
+  const q = new THREE.Quaternion(), e = new THREE.Euler()
+  type Item = { m: THREE.Matrix4; c: THREE.Color }
+  const item = (x: number, y: number, z: number, sx: number, sy: number, sz: number, c: THREE.Color, tilt = 0): Item => {
+    q.setFromEuler(e.set((rand() - 0.5) * tilt, rand() * Math.PI * 2, (rand() - 0.5) * tilt))
+    return { m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz)), c }
+  }
+  const instances = (geo: THREE.BufferGeometry, list: Item[], mat: THREE.Material, shadow = false) => {
+    const mesh = new THREE.InstancedMesh(geo, mat, list.length)
+    list.forEach((b, i) => { mesh.setMatrixAt(i, b.m); mesh.setColorAt(i, b.c) })
+    mesh.receiveShadow = true
+    mesh.castShadow = shadow
+    mesh.frustumCulled = false
+    group.add(mesh)
+  }
+  const around = (cx: number, cz: number, solid: boolean) => {
+    let n = 0
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && grid.isSolid(cx + i, cz + j) === solid) n++
+    return n
+  }
+  const leaf = (light: number) => new THREE.Color().setHSL(0.27 + rand() * 0.08, 0.5 + rand() * 0.2, (0.1 + rand() * 0.09) * light)
+  const bark = () => new THREE.Color(0x6a4a2e).multiplyScalar(0.7 + rand() * 0.5)
+
+  const leaves: Item[] = [], fronds: Item[] = [], trunks: Item[] = [], giants: Item[] = [], ferns: Item[] = [], grass: Item[] = [], flowers: Item[] = []
+  const white = new THREE.Color(1, 1, 1)
+  for (let cz = 0; cz < grid.h; cz++) {
+    for (let cx = 0; cx < grid.w; cx++) {
+      const x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL
+      if (!grid.isSolid(cx, cz)) {
+        const edge = around(cx, cz, true)
+        const spot = () => [x + (rand() - 0.5) * 1.8, z + (rand() - 0.5) * 1.8] as const
+        for (let i = 0; i < 3 + edge; i++) {
+          const [gx, gz] = spot(), h = 0.16 + rand() * 0.22
+          grass.push(item(gx, h / 2, gz, 0.05, h, 0.05, new THREE.Color().setHSL(0.22 + rand() * 0.08, 0.55, 0.24 + rand() * 0.14), 0.7))
+        }
+        if (edge > 1 && rand() < 0.55) { const [gx, gz] = spot(), s = 0.6 + rand() * 0.5; ferns.push(item(gx, 0, gz, s, s, s, white)) }
+        if (rand() < 0.12) {
+          const c = new THREE.Color([0xff5fa2, 0xffc93c, 0xc77dff, 0xff7043][Math.floor(rand() * 4)])
+          for (let i = 0; i < 3; i++) { const [gx, gz] = spot(); flowers.push(item(gx, 0.2 + rand() * 0.12, gz, 0.09, 0.07, 0.09, c, 0.5)) }
+        }
+        continue
+      }
+      const open = around(cx, cz, false)
+      if (!open) continue
+      if (open === 8) {
+        giants.push(item(x, 0, z, 1, 1, 1, bark()))
+        for (let i = 0; i < 5; i++) { const a = rand() * 6.3, s = 0.7 + rand() * 0.4; ferns.push(item(x + Math.sin(a) * 1.15, 0, z + Math.cos(a) * 1.15, s, s, s, white)) }
+        continue
+      }
+      // Низкий плотный подлесок остаётся, даже когда верх срезан ради обзора.
+      for (const [dx, dz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+        leaves.push(item(x + dx + (rand() - 0.5) * 0.3, 0.12, z + dz + (rand() - 0.5) * 0.3, 0.85, 0.5, 0.85, leaf(0.75), 0.3))
+      }
+      for (let i = 0; i < 6; i++) {
+        const k = i / 5, r = 0.75 + rand() * 0.45
+        leaves.push(item(x + (rand() - 0.5) * 1.3, 0.7 + k * (HEIGHT - 1) + rand() * 0.3, z + (rand() - 0.5) * 1.3, r, r * 0.7, r, leaf(0.8 + k * 0.6), 0.9))
+      }
+      // Широкие листья торчат из зарослей во все стороны.
+      for (let i = 0; i < 4; i++) {
+        const a = rand() * Math.PI * 2, s = 1 + rand() * 0.8
+        fronds.push(item(x + Math.sin(a) * 0.75, 0.55 + (i / 3) * (HEIGHT - 0.5), z + Math.cos(a) * 0.75, s, s, s, new THREE.Color().setScalar(0.45 + rand() * 0.5), 1.1))
+      }
+      if (rand() < 0.45) trunks.push(item(x + (rand() - 0.5) * 0.8, HEIGHT / 2, z + (rand() - 0.5) * 0.8, 0.26 + rand() * 0.16, HEIGHT, 0.26 + rand() * 0.16, bark(), 0.12))
+    }
+  }
+  const wall = () => withVision(new THREE.MeshLambertMaterial({ flatShading: true }), 'wall')
+  const plain = () => withVision(new THREE.MeshLambertMaterial({ flatShading: true }), 'world')
+  instances(new THREE.IcosahedronGeometry(1), leaves, wall())
+  instances(new THREE.CylinderGeometry(0.8, 1, 1, 6), trunks, wall())
+  const root = new THREE.ConeGeometry(0.42, 1.5, 4)
+  instances(sculpt([
+    { geo: new THREE.CylinderGeometry(0.82, 1.05, HEIGHT, 9), color: 0xffffff, at: [0, HEIGHT / 2, 0] },
+    ...[0, 1, 2, 3, 4].map((i): Part => ({ geo: root, color: 0xe6e6e6, at: [Math.sin(i * 1.257) * 0.95, 0.3, Math.cos(i * 1.257) * 0.95], rot: [Math.cos(i * 1.257) * -0.75, 0, Math.sin(i * 1.257) * 0.75] })),
+  ]), giants, withVision(tinted(), 'wall'), true)
+  const leafy = () => { const m = tinted(); m.side = THREE.DoubleSide; return m }
+  instances(makeFern(), ferns, withVision(leafy(), 'world'))
+  instances(makeFern(), fronds, withVision(leafy(), 'wall'))
+  instances(new THREE.ConeGeometry(1, 1, 3), grass, plain())
+  instances(new THREE.OctahedronGeometry(1), flowers, plain())
+
+  // Земля: гранёная, с пятнами травы, мха и голой почвы.
+  const base = new THREE.PlaneGeometry(grid.worldW, grid.worldH, grid.w * 2, grid.h * 2).rotateX(-Math.PI / 2).translate(grid.worldW / 2, 0, grid.worldH / 2)
+  const p = base.attributes.position
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + (rand() - 0.5) * 0.4, (rand() - 1) * 0.09, p.getZ(i) + (rand() - 0.5) * 0.4)
+  const ground = base.toNonIndexed(), gp = ground.attributes.position, colors = new Float32Array(gp.count * 3)
+  const soil = new THREE.Color(0x6b5230), turf = new THREE.Color(0x4f7a2b), c = new THREE.Color()
+  for (let i = 0; i < gp.count; i += 3) {
+    const k = THREE.MathUtils.smoothstep(patches(gp.getX(i), gp.getZ(i)) + (rand() - 0.5) * 0.18, 0.22, 0.48)
+    c.lerpColors(soil, turf, k).multiplyScalar(0.8 + rand() * 0.35)
+    for (let j = 0; j < 3; j++) colors.set([c.r, c.g, c.b], (i + j) * 3)
+  }
+  ground.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  ground.computeVertexNormals()
+  const floor = new THREE.Mesh(ground, withVision(tinted(), 'world'))
+  floor.receiveShadow = true
+  group.add(floor)
+
+  const models: Record<string, THREE.BufferGeometry> = { rock: makeRock(), log: makeLog() }
+  const mat = withVision(tinted(), 'world')
+  for (const o of level.props) {
+    const m = new THREE.Mesh(models[o.model], mat)
+    m.position.set(o.x, 0, o.z)
+    m.rotation.y = o.rot
+    m.castShadow = m.receiveShadow = true
+    group.add(m)
+  }
+  group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false })
+  return group
+}

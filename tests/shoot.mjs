@@ -1,0 +1,69 @@
+// Снимки игры в браузере без видеокарты: node tests/shoot.mjs [имя сцены…]
+import { mkdirSync } from 'node:fs'
+import { chromium } from 'playwright'
+
+// Каждая сцена выполняется внутри страницы; G — window.game. Комната входа: центр (24, 111), свободно примерно ±12.
+const X = 24, Z = 111
+/** Код, общий для всех сцен: расставить врагов вокруг героя, нажать клавишу. */
+const HELP = `
+  const key = (code) => dispatchEvent(new KeyboardEvent('keydown', { code }))
+  const mouse = (clientX, clientY) => dispatchEvent(new PointerEvent('pointermove', { clientX, clientY }))
+  const stand = (x, z, more = {}) => Object.assign(G.world.player, { x, z, px: x, pz: z, hp: 1e6, ...more })
+  // list: [вид, dx, dz] относительно героя
+  const foes = (list) => {
+    const w = G.world, p = w.player, pool = [...w.enemies]
+    w.enemies = list.map(([kind, dx, dz]) => { const i = pool.findIndex((e) => e.kind === kind), e = pool.splice(i, 1)[0]; return Object.assign(e, { x: p.x + dx, z: p.z + dz, px: p.x + dx, pz: p.z + dz, state: 'chase' }) })
+    G.view.setWorld(w)
+  }
+  const ring = (kind, n, r, from = 0, arc = 6.283) => Array.from({ length: n }, (_, i) => [kind, Math.sin(from + (i / n) * arc) * (r + (i % 3)), Math.cos(from + (i / n) * arc) * (r + (i % 3))])
+`
+const SCENES = {
+  start: 'G.run(0.5)',
+  // Силовое поле: в покое, под ударами, в момент разрушения.
+  shield: `G.world.enemies.length = 1; key('Space'); G.run(1.2, 20)`,
+  shieldrise: `G.world.enemies.length = 1; key('Space'); G.run(0.22, 8)`,
+  shieldhit: `foes([...ring('skeleton', 6, 1.6)]); key('Space'); G.run(0.02); for (let i = 0; i < 90 && !(G.world.player.shield < 71); i++) G.run(1 / 60); G.run(0.1, 6)`,
+  shieldbreak: `foes(ring('skeleton', 6, 1.6)); key('Space'); G.run(0.1); G.world.player.shield = 1; for (let i = 0; i < 120 && G.world.player.shield; i++) G.run(1 / 60); G.run(0.08, 4)`,
+  pain: `foes(ring('skeleton', 5, 1.6)); G.world.player.hp = 100; const h = G.world.player; for (let i = 0; i < 90 && h.hp === 100; i++) G.run(1 / 60); G.run(0.06, 3)`,
+  // Толпа в подземелье и мясо после метеора.
+  horde: `foes([...ring('skeleton', 40, 8, 0.5, 4), ...ring('goblin', 4, 7, 1, 3)]); mouse(860, 240); G.run(0.45, 10); G.world.cast({ aimX: ${X} + 6, aimZ: ${Z} - 4 }); G.run(0.12, 5)`,
+  meat: `foes([...ring('goblin', 10, 4, 1, 2.5), ...ring('skeleton', 14, 6, 0.6, 3)]); G.world.castMeteor({ aimX: ${X} + 5, aimZ: ${Z} + 1 }); G.run(0.86, 12); G.run(0.75, 24)`,
+  flame: `foes([...ring('skeleton', 14, 7, 1.2, 1.2), ...ring('goblin', 2, 6, 1.5, 1)]); G.world.player.rot = 1.8; mouse(900, 330); key('KeyQ'); G.run(0.4, 20)`,
+  meteor: `foes(ring('skeleton', 12, 6, 1, 2)); G.world.castMeteor({ aimX: ${X} + 6, aimZ: ${Z} }); G.run(0.62, 20)`,
+  impact: `foes(ring('skeleton', 12, 6, 1, 2)); G.world.castMeteor({ aimX: ${X} + 6, aimZ: ${Z} }); G.run(0.86, 20); G.run(0.12, 6)`,
+  lightning: `foes(ring('skeleton', 12, 7, 0.8, 2.6)); G.run(0.1); G.world.castLightning({ aimX: ${X} + 7, aimZ: ${Z} }); G.run(0.2, 8)`,
+  loot: `foes([['goblin', -4, -4], ['goblin', 5, -6]]); const [a] = G.world.enemies; G.world.player.orbs = 2; G.world.kill(a, 0, 0, 0); G.world.orbs.push({ id: 9000, x: ${X} + 1, z: ${Z} - 6, t: 0 }); G.run(1.2, 6)`,
+  teleport: `G.world.enemies.length = 2; G.run(0.4, 10); G.world.castTeleport({ aimX: ${X} + 6, aimZ: ${Z} - 4 }); G.run(0.12, 5)`,
+  crystal: `const c = G.world.crystals[0]; G.world.enemies.length = 2; stand(c.x + 2.4, c.z - 1, { mana: 5 }); G.run(0.7, 20)`,
+  portal: `G.world.enemies.forEach((e) => { e.state = 'dead' }); G.run(3.4, 40)`,
+  storage: 'stand(66, 106); G.run(0.5, 2)',
+  hall: 'stand(32, 54); G.run(0.5, 2)',
+  dining: 'stand(74, 62); G.run(0.5, 2)',
+  barracks: 'stand(110, 106); G.run(0.5, 2)',
+  throne: 'stand(124, 54); G.run(0.5, 2)',
+  jungle: `G.start('jungle', { orbs: 2, armor: 0.1, items: [G.world.level.reward] }); G.run(0.6, 6)`,
+  glade: `G.start('jungle'); const c = G.world.level.rooms[4]; stand((c.x + c.w / 2) * 2, (c.z + c.h / 2) * 2 + 4); G.run(0.6, 10)`,
+  // Крупный план: рост врагов рядом с героем.
+  zoo: `foes([['skeleton', -2, 1.5], ['goblin', 1.8, 1.8]]); const w = G.world; w.step = () => {}; w.enemies.forEach((e) => { e.state = 'idle'; e.rot = 0.8 }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
+  zoo2: `G.start('jungle'); foes([['snake', -2, 1.5], ['reptile', 1.8, 1.8]]); const w = G.world; w.step = () => {}; w.enemies.forEach((e) => { e.state = 'idle'; e.rot = 0.8 }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
+  swarm: `G.start('jungle'); foes([...ring('snake', 26, 7), ...ring('reptile', 5, 6)]); G.run(0.5, 24); G.world.castMeteor({ aimX: G.world.player.x + 5, aimZ: G.world.player.z }); G.run(1.2, 30)`,
+}
+const names = process.argv.slice(2)
+mkdirSync('shots', { recursive: true })
+const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'] })
+const queue = names.length ? names : Object.keys(SCENES)
+const shoot = async (name) => {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 720 } })
+  page.on('console', (m) => { if (['error', 'warning'].includes(m.type())) console.log(`[${name}] ${m.text().slice(0, 900)}`) })
+  page.on('pageerror', (e) => console.log(`[${name}] ${e.stack}`))
+  await page.goto('http://localhost:5173/?manual')
+  await page.waitForFunction('window.game', null, { timeout: 40000 })
+  await page.evaluate(`(() => { const G = window.game; ${HELP} ${SCENES[name]} })()`)
+  await page.waitForTimeout(600)
+  await page.screenshot({ path: `shots/${name}.png` })
+  await page.close()
+  console.log(`${name}: ok`)
+}
+// Не больше шести страниц сразу, чтобы не перегружать компьютер.
+await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await shoot(queue.shift()) }))
+await browser.close()

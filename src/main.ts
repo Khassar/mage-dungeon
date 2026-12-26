@@ -1,0 +1,179 @@
+import { FIREBALL_SOUNDS, Sfx, type Sound } from './audio.ts'
+import { Hud } from './hud.ts'
+import { Controls } from './input.ts'
+import { LEVELS, type EnemyKind, type LevelId } from './sim/level.ts'
+import { World, type Carry, type GameEvent } from './sim/world.ts'
+import { loadAssets } from './view/assets.ts'
+import { GameView } from './view/view.ts'
+
+const $ = (id: string) => document.getElementById(id)!
+const STEP = 1 / 60
+const FADE = 450
+
+const screen = $('screen'), title = $('screen-title'), text = $('screen-text')
+const show = (h: string, t: string) => { title.textContent = h; text.textContent = t; screen.classList.remove('off') }
+
+const VOICE: Record<EnemyKind, { notice: Sound; hit: Sound; death: Sound }> = {
+  skeleton: { notice: 'growl', hit: 'bone_hit', death: 'bone_death' },
+  goblin: { notice: 'goblin_growl', hit: 'goblin_hit', death: 'goblin_death' },
+  reptile: { notice: 'reptile_growl', hit: 'reptile_hit', death: 'reptile_death' },
+  snake: { notice: 'snake_hiss', hit: 'reptile_hit', death: 'snake_death' },
+}
+const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle' }
+
+async function main() {
+  const canvas = $('view') as HTMLCanvasElement
+  const seed = () => (Math.random() * 1e9) | 0
+  let world = new World()
+  /** С чем герой вошёл на уровень: после гибели он начинает уровень заново с этим же. */
+  let entry: Carry = world.carry
+  const assets = await loadAssets([...world.level.props.map((p) => p.model), 'chest_gold'], (k) => { text.textContent = `Загрузка… ${Math.round(k * 100)}%` })
+  const view = new GameView(canvas, world, assets)
+  const controls = new Controls(canvas)
+  const sfx = new Sfx()
+  const hud = new Hud()
+  void sfx.load()
+  hud.prices()
+  let hurt = 0
+  let travel = 0
+
+  const start = (id: LevelId, carry?: Carry) => {
+    clearTimeout(travel)
+    travel = 0
+    world = new World(seed(), id, carry)
+    entry = world.carry
+    view.setWorld(world)
+    sfx.setBackground(BACKGROUND[id])
+    hurt = 0
+    hud.hideCard()
+    screen.classList.add('off')
+    $('fade').classList.remove('on')
+  }
+  controls.onRestart = () => {
+    // Последний уровень пройден — новая игра, иначе текущий уровень сначала.
+    if (world.won && !world.level.next) start('dungeon')
+    else start(world.level.id, entry)
+  }
+  /** Экран темнеет, и в темноте меняется уровень. */
+  const goTo = (id: LevelId) => {
+    const { carry } = world
+    $('fade').classList.add('on')
+    travel = window.setTimeout(() => { start(id, carry); hud.toast(world.level.name) }, FADE)
+  }
+
+  controls.onToggleView = () => { view.toggleYaw(); hud.toast(view.yaw ? 'Ракурс: по диагонали' : 'Ракурс: прямо') }
+  controls.onMute = () => { sfx.toggleMute(); hud.toast(sfx.muted ? 'Звук выключен' : 'Звук включён') }
+  // Цифры переносят прямо на уровень; собранные сферы и вещи остаются у героя.
+  controls.onDigit = (n) => {
+    const id = LEVELS[n - 1]
+    if (!id) return
+    start(id, world.carry)
+    hud.toast(`Уровень ${n}: ${world.level.name}`)
+  }
+  controls.onNextSound = () => {
+    sfx.fireball = (sfx.fireball + 1) % FIREBALL_SOUNDS.length
+    const s = FIREBALL_SOUNDS[sfx.fireball]
+    sfx.play(s.set)
+    hud.toast(`Звук фаербола ${sfx.fireball + 1}: ${s.label}`)
+  }
+
+  let walked = 0
+  const sounds = (events: GameEvent[]) => {
+    const p = world.player
+    sfx.listen(p.x, p.z, view.yaw, (x, z) => !world.level.grid.lineOfSight(p.x, p.z, x, z))
+    walked += Math.hypot(p.x - p.px, p.z - p.pz)
+    if (walked > 2.9) { walked = 0; sfx.play('step', { pitch: 0.12 }) }
+    sfx.sustain('flame', p.channel)
+    sfx.sustain('crystal', world.draining >= 0, 0.25)
+    for (const ev of events) {
+      const at = 'id' in ev ? world.enemies.find((e) => e.id === ev.id) : undefined
+      const pos = at ? { x: at.x, z: at.z } : 'x' in ev ? { x: ev.x, z: ev.z } : {}
+      const voice = VOICE[at?.kind ?? 'skeleton']
+      switch (ev.type) {
+        case 'cast': sfx.play(FIREBALL_SOUNDS[sfx.fireball].set); break
+        case 'explode': sfx.play('explosion', { ...pos, pitch: 0.1 }); break
+        case 'enemyNotice': sfx.play(voice.notice, { ...pos, pitch: 0.14 }); break
+        case 'enemyHit': sfx.play(voice.hit, { ...pos, pitch: 0.1 }); break
+        case 'enemyDead': sfx.play(voice.death, pos); break
+        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
+        case 'playerHit': sfx.play('hurt'); break
+        case 'playerDead': sfx.play('defeat', { pitch: 0 }); break
+        case 'meteorCast': sfx.play('meteor_fall', pos); break
+        case 'meteorLand': sfx.play('meteor_hit', pos); break
+        case 'chestHit': sfx.play('chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
+        case 'chestBreak': sfx.play('chest_break', pos); break
+        case 'orbEaten': sfx.play('power_up'); break
+        case 'lightning': sfx.play('lightning', { pitch: 0.1 }); break
+        case 'shieldUp': sfx.play('shield_up'); break
+        case 'shieldHit': sfx.play('shield_hit', { volume: 0.8, pitch: 0.12 }); break
+        case 'shieldBreak': sfx.play('shield_hit', { volume: 1.4 }); break
+        case 'noMana': case 'noTarget': sfx.play('fizzle'); break
+        case 'reward': sfx.play('reward', { pitch: 0 }); break
+        case 'portalOpen': sfx.play('portal_open', pos); break
+        case 'portalEnter': case 'teleport': sfx.play('portal_enter'); break
+      }
+    }
+  }
+
+  const messages = (events: GameEvent[]) => {
+    for (const e of events) {
+      switch (e.type) {
+        case 'playerHit': hurt = Math.min(1, hurt + 0.3); break
+        case 'playerDead': hud.hideCard(); show('Вы погибли', 'Нажмите R, чтобы начать уровень заново'); break
+        case 'noMana': hud.toast('Не хватает маны'); break
+        case 'noTarget': hud.toast('Рядом с курсором нет врага'); break
+        case 'poisoned': hud.toast('Вы отравлены!'); break
+        case 'orbEaten': hud.toast(`Фаербол усилен: +${hud.bonus(world)}%`); break
+        case 'reward': hud.reward(e.item, e.fresh, world.level.name, !world.level.next); break
+        case 'portalEnter': goTo(e.to); break
+      }
+    }
+  }
+
+  const advance = (dt: number) => {
+    // Пока экран темнеет, прежний уровень стоит.
+    if (travel) return
+    world.step(dt, controls.read(view.camera, view.yaw, world.player.x, world.player.z))
+    const { events } = world
+    world.events = []
+    view.handle(events)
+    sounds(events)
+    messages(events)
+  }
+
+  let last = performance.now(), acc = 0
+  const frame = (now: number) => {
+    const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
+    last = now
+    acc += dt
+    while (acc >= STEP) { advance(STEP); acc -= STEP }
+    hurt *= Math.exp(-dt * 3)
+    view.render(dt, acc / STEP, controls.pointer, controls.zoom)
+    hud.update(world, hurt)
+  }
+
+  $('hud').hidden = false
+  screen.classList.add('off')
+
+  // Доступ для автоматических проверок (только в режиме разработки).
+  if (import.meta.env.DEV) {
+    Object.assign(window, {
+      game: {
+        view, sfx, start, get world() { return world },
+        run(seconds: number, frames = 1) {
+          const n = Math.round(seconds / STEP)
+          for (let f = 0, i = 0; f < frames; f++) {
+            for (; i < Math.round((n * (f + 1)) / frames); i++) advance(STEP)
+            view.render(seconds / frames, 1, controls.pointer, controls.zoom)
+          }
+          hud.update(world, hurt)
+        },
+      },
+    })
+    // ?manual — время идёт только по вызову game.run().
+    if (new URLSearchParams(location.search).has('manual')) return
+  }
+  view.renderer.setAnimationLoop(frame)
+}
+
+main().catch((e) => { console.error(e); show('Ошибка запуска', String(e?.message ?? e)) })

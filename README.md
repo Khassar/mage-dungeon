@@ -1,0 +1,25 @@
+# Подземелье — прототип
+
+Low-poly фэнтези с видом сверху и честным полем зрения (в духе Nox). TypeScript + Three.js.
+
+    npm install
+    npm run dev      # http://localhost:5173
+    npm test         # логика: лучи, видимость, бой, поиск пути
+    npm run build    # сборка в dist/
+
+Проверки в браузере (нужен запущенный `npm run dev`):
+
+    export PLAYWRIGHT_BROWSERS_PATH=$PWD/.browsers
+    npx playwright install chromium   # один раз
+    node tests/play.mjs               # управление, смерть, звук, стоимость кадра
+    node tests/journey.mjs            # новые заклинания, портал, джунгли, награды
+    node tests/shoot.mjs              # снимки сцен в shots/
+
+## Где что лежит
+
+- `src/sim/` — правила игры, без графики. Баланс (урон, здоровье, перезарядки, бонус сферы): `TUNING` в `world.ts`; цены заклинаний в мане там же (`cost`). Карты, мебель, враги, кристаллы и награды: `level.ts` (подземелье) и `jungle.ts` (джунгли); сколько врагов в стае и как они расставлены: `crowd.ts` и строки `size`, `leaders` в картах.
+- `src/audio.ts` — звук; громкости в таблице `SETS`, файлы в `public/sfx/`.
+- `src/view/` — картинка. Видимость и свет: `vision.ts` и `materials.ts`; камера и персонажи: `view.ts`. Гоблин, рептилоид и змея: `goblin.ts`, `reptile.ts`, `snake.ts`; кристаллы, силовое поле, портал и вещи на герое: `magic.ts`.
+- `src/hud.ts` — полоски, панель умений, карточка награды.
+
+Звуки сгенерированы в ElevenLabs. Модели — KayKit (Kay Lousberg), CC0, тексты лицензий в `licenses/`.

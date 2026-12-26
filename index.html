@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Подземелье</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔥</text></svg>" />
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="view"></canvas>
+  <div id="vignette"></div>
+  <div id="hurt"></div>
+  <div id="hud" hidden>
+    <div id="bars">
+      <div id="gear" hidden><span id="items"></span><span id="armor"></span></div>
+      <div id="shield" class="bar" hidden><i id="shield-fill"></i><span id="shield-text"></span></div>
+      <div id="health" class="bar"><i id="health-fill"></i><span id="health-text"></span></div>
+      <div id="mana" class="bar"><i id="mana-fill"></i><span id="mana-text"></span></div>
+    </div>
+    <div id="foes"></div>
+    <div id="skills">
+      <div class="skill" id="skill-fire"><i></i><span>🔥</span><em></em><b>ЛКМ</b></div>
+      <div class="skill" id="skill-flame"><i></i><span>🐉</span><em></em><b>Q</b></div>
+      <div class="skill" id="skill-meteor"><i></i><span>☄️</span><em></em><b>E</b></div>
+      <div class="skill" id="skill-lightning"><i></i><span>⚡</span><em></em><b>F</b></div>
+      <div class="skill" id="skill-shield"><i></i><span>🛡️</span><em></em><b>Пробел</b></div>
+      <div class="skill" id="skill-teleport"><i></i><span>🌀</span><em></em><b>T</b></div>
+      <div id="power"></div>
+    </div>
+    <div id="help">
+      <b>WASD</b> или <b>правая кнопка</b> — бег &nbsp;·&nbsp; <b>левая кнопка</b> — фаербол<br>
+      <b>Q</b> (держать) — струя огня &nbsp;·&nbsp; <b>E</b> — метеор &nbsp;·&nbsp; <b>F</b> — молния &nbsp;·&nbsp; <b>Пробел</b> — силовое поле &nbsp;·&nbsp; <b>T</b> — телепорт к курсору<br>
+      <b>1</b> — подземелье &nbsp;·&nbsp; <b>2</b> — джунгли &nbsp;·&nbsp; <b>R</b> — уровень заново<br>
+      <b>колесо</b> — масштаб &nbsp;·&nbsp; <b>V</b> — ракурс &nbsp;·&nbsp; <b>G</b> — звук фаербола &nbsp;·&nbsp; <b>M</b> — без звука
+    </div>
+    <div id="card">
+      <h2 id="card-title"></h2>
+      <div id="card-icon"></div>
+      <h3 id="card-name"></h3>
+      <p id="card-text"></p>
+      <p id="card-bonus"></p>
+      <p id="card-next"></p>
+    </div>
+    <div id="toast"></div>
+  </div>
+  <div id="fade"></div>
+  <div id="screen"><h1 id="screen-title">Подземелье</h1><p id="screen-text">Загрузка…</p></div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>

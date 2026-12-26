@@ -1,0 +1,545 @@
+import * as THREE from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { AIM_Y } from '../input.ts'
+import type { EnemyKind, LevelId } from '../sim/level.ts'
+import { TUNING, angleDelta, type Enemy, type GameEvent, type World } from '../sim/world.ts'
+import { Actor, ClipLibrary, type Body } from './actor.ts'
+import type { Assets } from './assets.ts'
+import { TORCH_Y, buildDungeon } from './dungeon.ts'
+import { BOLT_LIGHT, Effects, FIRE_LIGHT, ORB_LIGHT, makeFireballMesh, makeMeteorMesh, makeOrbMesh } from './effects.ts'
+import { GOBLIN_SCALE } from './goblin.ts'
+import { buildJungleView } from './jungle.ts'
+import { MANA_LIGHT, PORTAL_LIGHT, ForceField, PortalView, makeCrystal, wear } from './magic.ts'
+import { adoptModel, withVision } from './materials.ts'
+import { REPTILE_SCALE } from './reptile.ts'
+import { Snake } from './snake.ts'
+import { VisionMap, type LightSpec } from './vision.ts'
+
+const PITCH = THREE.MathUtils.degToRad(50)
+const DISTANCE = 36
+const DIAGONAL = Math.PI / 4
+/** Мелкие враги чуть меньше обычного человека. */
+const SMALL = 0.84
+const PAIN = new THREE.Color(1, 0.08, 0.04)
+const PLAYER_GLOW = new THREE.Color(1, 0.86, 0.68)
+const BAR_BACK = new THREE.MeshBasicMaterial({ color: 0x120806, depthTest: false, transparent: true })
+const BAR_FILL = new THREE.MeshBasicMaterial({ color: 0xc8321e, depthTest: false, transparent: true })
+
+/** Какие анимации за что отвечают; hitAt — доля клипа удара, на которой оружие достигает цели. */
+const ANIMS = {
+  skeleton: { idle: 'Idle_Combat', walk: 'Walking_D_Skeletons', run: 'Running_A', attack: '1H_Melee_Attack_Slice_Diagonal', hit: 'Hit_A', death: 'Death_C_Skeletons', hitAt: 0.46, barY: 2.35 },
+  goblin: { idle: '2H_Melee_Idle', walk: 'Walking_A', run: 'Running_B', attack: '2H_Melee_Attack_Chop', hit: 'Hit_A', death: 'Death_A', hitAt: 0.45, barY: 3.1 },
+  reptile: { idle: '2H_Melee_Idle', walk: 'Walking_A', run: 'Running_B', attack: '2H_Melee_Attack_Stab', hit: 'Hit_A', death: 'Death_B', hitAt: 0.42, barY: 3 },
+  snake: { idle: 'idle', walk: 'walk', run: 'run', attack: 'attack', hit: 'hit', death: 'death', hitAt: 0.48, barY: 1.8 },
+}
+/** Общий свет уровня: в подземелье холодный полумрак, в джунглях тёплое солнце сквозь листву. */
+const MOOD: Record<LevelId, { sky: number; ground: number; fill: number; sun: number; power: number }> = {
+  dungeon: { sky: 0x98a2c4, ground: 0x3a2f28, fill: 0.6, sun: 0xb9c4ff, power: 0.55 },
+  jungle: { sky: 0xb9dcae, ground: 0x35401f, fill: 1, sun: 0xffe0a3, power: 1.25 },
+}
+
+interface EnemyView {
+  actor: Body; mats: { m: THREE.MeshLambertMaterial; base: THREE.Color; k: number }[]
+  bar: THREE.Group; fill: THREE.Mesh; flash: number; tint: THREE.Color; anim: string; deadFor: number
+}
+
+export class GameView {
+  readonly camera = new THREE.PerspectiveCamera(33, 1, 1, 120)
+  readonly renderer: THREE.WebGLRenderer
+  private scene = new THREE.Scene()
+  private composer: EffectComposer
+  private vision!: VisionMap
+  /** Собранные уровни: при повторном заходе строить заново не нужно. */
+  private places = new Map<LevelId, { group: THREE.Group; vision: VisionMap }>()
+  private place: THREE.Group | null = null
+  private sky = new THREE.HemisphereLight()
+  private effects = new Effects()
+  private sun = new THREE.DirectionalLight(0xb9c4ff, 0.55)
+  private assets: Assets
+  private mage!: Actor
+  private mageLib: ClipLibrary
+  private libs: Record<Exclude<EnemyKind, 'snake'>, ClipLibrary>
+  private world!: World
+  private enemies = new Map<number, EnemyView>()
+  private balls = new Map<number, THREE.Object3D>()
+  private meteors = new Map<number, ReturnType<typeof makeMeteorMesh>>()
+  private chests = new Map<number, THREE.Object3D>()
+  private orbs = new Map<number, THREE.Object3D>()
+  private crystals: (ReturnType<typeof makeCrystal> & { x: number; z: number })[] = []
+  private field = new ForceField()
+  private mageMats: { m: THREE.MeshLambertMaterial; base: THREE.Color; k: number }[] = []
+  private pain = 0
+  private portal = new PortalView()
+  private drainDebt = 0
+  private staff!: THREE.Object3D
+  private hands!: THREE.Object3D[]
+  private channelling = false
+  private focus = new THREE.Vector3()
+  /** Поворот камеры вокруг вертикали: по диагонали, как в Nox, либо вдоль стен. */
+  yaw = DIAGONAL
+  private yawNow = DIAGONAL
+  private shake = 0
+  private castHold = 0
+  private torchClock = 0
+  private time = 0
+  private bob = new THREE.Vector3()
+
+  constructor(canvas: HTMLCanvasElement, world: World, assets: Assets) {
+    this.assets = assets
+    this.renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' })
+    this.renderer.setClearColor(0x000000, 0)
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping
+    this.renderer.toneMappingExposure = 1.15
+    this.renderer.shadowMap.enabled = true
+    this.scene.background = new THREE.Color(0x010103)
+
+    this.scene.add(this.sky, this.effects.group, this.field.mesh, this.portal.group)
+    // Слабый верхний свет нужен ради формы и контактных теней; основной свет — карта факелов.
+    this.sun.castShadow = true
+    this.sun.shadow.mapSize.set(2048, 2048)
+    const sc = this.sun.shadow.camera
+    sc.left = sc.bottom = -28; sc.right = sc.top = 28; sc.near = 1; sc.far = 60
+    this.sun.shadow.bias = -0.0006
+    this.sun.shadow.normalBias = 0.03
+    this.scene.add(this.sun, this.sun.target)
+
+    this.mageLib = new ClipLibrary(assets.mage, ['Idle', 'Running_A', 'Walking_Backwards', 'Running_Strafe_Left', 'Running_Strafe_Right', 'Spellcast_Shoot', 'Spellcast_Raise', '2H_Ranged_Aiming', 'Hit_A', 'Death_A'])
+    const clips = (k: Exclude<EnemyKind, 'snake'>) => { const a = ANIMS[k]; return [...new Set([a.idle, a.walk, a.run, a.attack, a.hit, a.death])] }
+    this.libs = { skeleton: new ClipLibrary(assets.skeleton, clips('skeleton')), goblin: new ClipLibrary(assets.goblin, clips('goblin')), reptile: new ClipLibrary(assets.reptile, clips('reptile')) }
+
+    const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
+    this.composer = new EffectComposer(this.renderer, target)
+    this.composer.addPass(new RenderPass(this.scene, this.camera))
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(1, 1), 0.42, 0.55, 1.1))
+    this.composer.addPass(new OutputPass())
+    this.setWorld(world)
+    this.resize()
+    this.warmUp()
+    addEventListener('resize', () => this.resize())
+  }
+
+  /** Собираем все шейдеры заранее, чтобы первый выстрел не дёргал картинку. */
+  private warmUp() {
+    const warm = makeMeteorMesh(1), sample = new THREE.Group()
+    sample.add(makeFireballMesh(), makeOrbMesh(), warm.rock, warm.mark)
+    this.scene.add(sample)
+    this.renderer.setRenderTarget(this.composer.readBuffer)
+    this.renderer.compile(this.scene, this.camera)
+    this.renderer.setRenderTarget(null)
+    this.scene.remove(sample)
+  }
+
+  private resize() {
+    this.composer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 1.75))
+    this.renderer.setSize(innerWidth, innerHeight, false)
+    this.composer.setSize(innerWidth, innerHeight)
+    this.camera.aspect = innerWidth / innerHeight
+    this.camera.updateProjectionMatrix()
+  }
+
+  private enter(level: World['level']) {
+    let place = this.places.get(level.id)
+    if (!place) {
+      const torch = new THREE.Color(1, 0.52, 0.2)
+      place = {
+        group: level.id === 'jungle' ? buildJungleView(level) : buildDungeon(level, this.assets),
+        vision: new VisionMap(level.grid, [
+          ...level.torches.map((t) => ({ x: t.lx, z: t.lz, color: torch, intensity: 2.4, radius: 21 })),
+          ...level.lamps.map((l) => ({ ...l, color: new THREE.Color(l.color), steady: true })),
+        ]),
+      }
+      this.places.set(level.id, place)
+    }
+    if (this.place !== place.group) {
+      if (this.place) this.scene.remove(this.place)
+      this.scene.add(place.group)
+      this.place = place.group
+      const m = MOOD[level.id]
+      this.sky.color.set(m.sky); this.sky.groundColor.set(m.ground); this.sky.intensity = m.fill
+      this.sun.color.set(m.sun); this.sun.intensity = m.power
+    }
+    this.vision = place.vision
+    this.vision.activate()
+    for (const c of this.crystals) this.scene.remove(c.mesh)
+    this.crystals = level.crystals.map((c, i) => {
+      const v = { ...makeCrystal(), ...c }
+      v.mesh.position.set(c.x, 0, c.z)
+      v.mesh.rotation.y = i * 1.9
+      this.scene.add(v.mesh)
+      return v
+    })
+  }
+
+  /** Показать новый мир: старт, рестарт или переход на другой уровень. */
+  setWorld(world: World) {
+    this.world = world
+    this.effects.clear()
+    this.enter(world.level)
+    for (const m of this.meteors.values()) this.scene.remove(m.rock, m.mark)
+    this.meteors.clear()
+    for (const set of [this.balls, this.chests, this.orbs]) {
+      for (const o of set.values()) this.scene.remove(o)
+      set.clear()
+    }
+    for (const v of this.enemies.values()) { this.scene.remove(v.actor.root, v.bar); v.actor.dispose() }
+    this.enemies.clear()
+    if (this.mage) { this.scene.remove(this.mage.root); this.mage.dispose() }
+
+    this.mage = new Actor(this.assets.mage.scene, this.mageLib)
+    this.mage.root.traverse((o) => { if (['1H_Wand', 'Spellbook_open', 'Spellbook'].includes(o.name)) o.visible = false })
+    for (const item of world.player.items) wear(this.mage.root, item)
+    adoptModel(this.mage.root, 'player')
+    this.collectMage()
+    this.staff = this.mage.root.getObjectByName('2H_Staff')!
+    this.hands = ['handslotl', 'handslotr'].map((n) => this.mage.root.getObjectByName(n)!)
+    this.channelling = false
+    this.mage.play('Idle')
+    this.scene.add(this.mage.root)
+    for (const e of world.enemies) this.enemies.set(e.id, this.makeEnemy(e.kind))
+    this.castHold = 0
+    this.focus.set(world.player.x, 0, world.player.z)
+  }
+
+  /** Материалы мага — чтобы он вспыхивал от боли. */
+  private collectMage() {
+    const mats = new Set<THREE.MeshLambertMaterial>()
+    this.mage.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) mats.add((o as THREE.Mesh).material as THREE.MeshLambertMaterial) })
+    this.mageMats = [...mats].map((m) => ({ m, base: m.emissive.clone(), k: m.emissiveIntensity }))
+    this.pain = 0
+  }
+
+  private makeEnemy(kind: EnemyKind): EnemyView {
+    const actor: Body = kind === 'snake' ? new Snake() : new Actor(this.assets[kind].scene, this.libs[kind])
+    actor.root.scale.setScalar(kind === 'goblin' ? GOBLIN_SCALE : kind === 'reptile' ? REPTILE_SCALE : SMALL)
+    adoptModel(actor.root, 'actor')
+    const mats = new Set<THREE.MeshLambertMaterial>()
+    actor.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) mats.add((o as THREE.Mesh).material as THREE.MeshLambertMaterial) })
+    const bar = new THREE.Group()
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.17), BAR_BACK)
+    const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.1), BAR_FILL)
+    back.renderOrder = 10; fill.renderOrder = 11
+    bar.add(back, fill)
+    if (TUNING.enemies[kind].loot) bar.scale.set(1.2, 1, 1)
+    else bar.scale.set(0.75, 0.8, 1)
+    bar.visible = false
+    return { actor, bar, fill, flash: 0, tint: FIRE_LIGHT, anim: '', deadFor: 0, mats: [...mats].map((m) => ({ m, base: m.emissive.clone(), k: m.emissiveIntensity })) }
+  }
+
+  handle(events: GameEvent[]) {
+    // Раненные молнией вспыхивают голубым, а не оранжевым.
+    let tint = FIRE_LIGHT
+    const p = this.world.player
+    for (const ev of events) {
+      if (ev.type === 'lightning') {
+        tint = BOLT_LIGHT
+        this.effects.lightning(ev.points)
+        this.mage.play('Spellcast_Shoot', { speed: 1.7, from: 0.25, once: true, fade: 0.05, restart: true }, ['upper'])
+        this.castHold = 0.4
+        this.shake = Math.max(this.shake, 0.3)
+      } else if (ev.type === 'shieldUp') {
+        this.field.raise()
+        this.mage.play('Spellcast_Raise', { speed: 2.6, from: 0.35, once: true, fade: 0.08, restart: true }, ['upper'])
+        this.castHold = 0.5
+      } else if (ev.type === 'shieldHit' || ev.type === 'shieldBreak') {
+        const dx = ev.x - p.x, dz = ev.z - p.z, d = Math.hypot(dx, dz) || 1
+        this.field.hit(dx, dz)
+        if (ev.type === 'shieldBreak') { this.field.shatter(); this.shake = Math.max(this.shake, 0.5) } else this.shake = Math.max(this.shake, 0.14)
+        this.effects.shieldHit(p.x + (dx / d) * 1.3, p.z + (dz / d) * 1.3, ev.type === 'shieldBreak')
+      } else if (ev.type === 'reward') {
+        if (ev.fresh) { wear(this.mage.root, ev.item); adoptModel(this.mage.root, 'player'); this.collectMage() }
+        this.effects.absorb(p.x, p.z)
+      } else if (ev.type === 'teleport') {
+        this.effects.teleport(ev.fromX, ev.fromZ, 0.15)
+        this.effects.teleport(ev.x, ev.z, 0.3)
+      } else if (ev.type === 'portalEnter') {
+        this.effects.teleport(p.x, p.z)
+        this.mage.root.visible = false
+      } else if (ev.type === 'cast') {
+        this.mage.play('Spellcast_Shoot', { speed: 1.9, from: 0.25, once: true, fade: 0.05, restart: true }, ['upper'])
+        this.castHold = 0.36
+      } else if (ev.type === 'explode') {
+        this.effects.explode(ev.x, AIM_Y, ev.z)
+        const d = Math.hypot(ev.x - this.world.player.x, ev.z - this.world.player.z)
+        this.shake = Math.max(this.shake, 0.22 * Math.max(0, 1 - d / 22))
+      } else if (ev.type === 'enemyHit') {
+        const v = this.enemies.get(ev.id)!
+        v.flash = 1
+        v.tint = tint
+        // Замах важнее вздрагивания: игрок должен видеть, что удар ещё летит.
+        const e = this.enemy(ev.id)
+        if (e.kind !== 'skeleton') this.effects.gore(e.x, e.z, e.kind !== 'goblin', false)
+        if (e.state === 'stagger') {
+          v.actor.play(ANIMS[e.kind].hit, { once: true, speed: 1.7, fade: 0.04, restart: true })
+          v.anim = 'hit'
+        }
+      } else if (ev.type === 'enemyAttack') {
+        const v = this.enemies.get(ev.id)!
+        const { kind } = this.enemy(ev.id), a = ANIMS[kind]
+        const speed = (v.actor.duration(a.attack) * a.hitAt) / TUNING.enemies[kind].windup
+        v.actor.play(a.attack, { once: true, speed, fade: 0.08, restart: true })
+        v.anim = 'attack'
+      } else if (ev.type === 'enemyDead') {
+        const v = this.enemies.get(ev.id)!, e = this.enemy(ev.id)
+        v.flash = 1
+        v.tint = tint
+        v.actor.play(ANIMS[e.kind].death, { once: true, speed: 1.6, fade: 0.05 })
+        const away = Math.hypot(e.x - p.x, e.z - p.z) || 1
+        if (e.kind === 'skeleton') this.effects.bones(e.x, e.z)
+        else this.effects.gore(e.x, e.z, e.kind !== 'goblin', true, (e.x - p.x) / away, (e.z - p.z) / away)
+      } else if (ev.type === 'meteorCast') {
+        this.mage.play('Spellcast_Raise', { speed: 2.4, from: 0.35, once: true, fade: 0.08, restart: true }, ['upper'])
+        this.castHold = 0.7
+      } else if (ev.type === 'meteorLand') {
+        this.effects.meteor(ev.x, ev.z, TUNING.meteor.radius)
+        this.shake = 0.95
+      } else if (ev.type === 'chestHit' || ev.type === 'chestBreak') {
+        this.effects.splinters(ev.x, ev.z)
+      } else if (ev.type === 'orbEaten') {
+        this.effects.absorb(this.world.player.x, this.world.player.z)
+      } else if (ev.type === 'playerHit') {
+        this.shake = Math.max(this.shake, 0.3)
+        // Мага дёргает, он вспыхивает красным, а кровь летит от удара.
+        this.pain = 0.75
+        const dx = p.x - ev.x, dz = p.z - ev.z, d = Math.hypot(dx, dz) || 1
+        this.effects.gore(p.x, p.z, false, false, dx / d, dz / d)
+        if (this.castHold <= 0 && !p.channel && !p.dead) {
+          this.mage.play('Hit_A', { once: true, speed: 2.2, fade: 0.04, restart: true }, ['upper'])
+          this.castHold = 0.22
+        }
+      } else if (ev.type === 'playerDead') {
+        this.mage.play('Death_A', { once: true, fade: 0.1 })
+      }
+    }
+  }
+
+  private enemy(id: number) { return this.world.enemies.find((e) => e.id === id)! }
+
+  /** alpha — доля шага симуляции, на которую надо сдвинуть картинку. */
+  render(dt: number, alpha: number, pointer: THREE.Vector2, zoom: number) {
+    this.time += dt
+    const { player: p } = this.world
+    const px = p.px + (p.x - p.px) * alpha, pz = p.pz + (p.z - p.pz) * alpha
+    this.updateMage(dt, px, pz)
+    this.updateCamera(dt, px, pz, pointer, zoom)
+    for (const e of this.world.enemies) this.updateEnemy(e, this.enemies.get(e.id)!, dt, alpha)
+    const lights = this.updateBalls(dt, alpha)
+    lights.push({ x: px, z: pz, color: PLAYER_GLOW, intensity: 0.75, radius: 13 }, ...this.updateFlame(dt), ...this.updateMeteors(), ...this.updateLoot(), ...this.updateMagic(dt, px, pz), ...this.effects.lights())
+
+    this.torchClock += dt
+    if (this.torchClock > 0.05) {
+      this.torchClock = 0
+      if (p.poison > 0) this.effects.venom(px, pz)
+      if (this.world.level.id === 'jungle' && Math.random() < 0.5) this.effects.firefly(px + (Math.random() - 0.5) * 26, pz + (Math.random() - 0.5) * 26)
+      for (const t of this.world.level.torches) {
+        if (Math.hypot(t.x - px, t.z - pz) < 30) this.effects.torch(t.x + (t.lx - t.x) * 0.52, TORCH_Y + 0.55, t.z + (t.lz - t.z) * 0.52)
+      }
+    }
+    this.effects.update(dt)
+    this.vision.update(this.renderer, px, pz, this.time, lights)
+    this.composer.render(dt)
+  }
+
+  private updateMage(dt: number, x: number, z: number) {
+    const p = this.world.player, root = this.mage.root
+    root.position.set(x, 0, z)
+    root.rotation.y = p.rot
+    this.castHold -= dt
+    if (this.pain > 0) {
+      this.pain = Math.max(0, this.pain - dt * 5)
+      for (const { m, base, k } of this.mageMats) { m.emissive.copy(base).lerp(PAIN, this.pain); m.emissiveIntensity = k + (1 - k) * this.pain }
+    }
+    if (p.channel !== this.channelling) {
+      this.channelling = p.channel
+      this.staff.visible = !p.channel
+    }
+    if (p.channel) this.mage.play('2H_Ranged_Aiming', { fade: 0.08 })
+    else if (!p.dead) {
+      const speed = Math.hypot(p.vx, p.vz)
+      let name = 'Idle', rate = 1
+      if (speed > 0.8) {
+        const rel = angleDelta(p.rot, Math.atan2(p.vx, p.vz)), a = Math.abs(rel)
+        name = a < 0.9 ? 'Running_A' : a > 2.3 ? 'Walking_Backwards' : rel > 0 ? 'Running_Strafe_Left' : 'Running_Strafe_Right'
+        rate = (speed / TUNING.player.speed) * (name === 'Walking_Backwards' ? 1.9 : 1.25)
+      }
+      this.mage.play(name, { speed: rate }, this.castHold > 0 ? ['lower'] : ['upper', 'lower'])
+    }
+    this.mage.mixer.update(dt)
+  }
+
+  toggleYaw() { this.yaw = this.yaw ? 0 : DIAGONAL }
+
+  private updateCamera(dt: number, x: number, z: number, pointer: THREE.Vector2, zoom: number) {
+    // Камера чуть выглядывает в сторону прицела.
+    const k = 1 - Math.exp(-dt * 7)
+    this.yawNow += (this.yaw - this.yawNow) * k
+    const c = Math.cos(this.yawNow), n = Math.sin(this.yawNow)
+    const ax = pointer.x * 2.6, az = -pointer.y * 2
+    this.focus.x += (x + ax * c + az * n - this.focus.x) * k
+    this.focus.z += (z - ax * n + az * c - this.focus.z) * k
+    this.shake *= Math.exp(-dt * 9)
+    const s = this.shake, t = this.time * 55
+    this.bob.set(Math.sin(t) * s, 0, Math.cos(t * 1.3) * s)
+    const d = DISTANCE * zoom
+    this.camera.position.set(this.focus.x + Math.cos(PITCH) * d * n, Math.sin(PITCH) * d, this.focus.z + Math.cos(PITCH) * d * c).add(this.bob)
+    this.camera.lookAt(this.focus.x + this.bob.x, 0.6, this.focus.z + this.bob.z)
+    this.camera.updateMatrixWorld()
+    this.sun.target.position.set(this.focus.x, 0, this.focus.z)
+    this.sun.position.set(this.focus.x + 5, 30, this.focus.z + 7)
+  }
+
+  private updateEnemy(e: Enemy, v: EnemyView, dt: number, alpha: number) {
+    const { player: p, level } = this.world
+    const x = e.px + (e.x - e.px) * alpha, z = e.pz + (e.z - e.pz) * alpha
+    const root = v.actor.root
+    const dead = e.state === 'dead', a = ANIMS[e.kind], T = TUNING.enemies[e.kind]
+    if (dead) v.deadFor += dt
+    // Полностью скрытых не рисуем: точную границу тени обрезает шейдер.
+    const los = (ox: number, oz: number) => level.grid.lineOfSight(p.x, p.z, x + ox, z + oz)
+    root.visible = !(T.loot && v.deadFor > 1.3) && Math.hypot(x - p.x, z - p.z) < 40 && (los(0, 0) || los(1, 0) || los(-1, 0) || los(0, 1) || los(0, -1))
+    // Тело гоблина уходит под пол, уступая место сундуку.
+    root.position.set(x, T.loot ? -Math.max(0, v.deadFor - 0.45) * 2 : 0, z)
+    root.rotation.y = e.rot
+
+    if (!dead) {
+      let name = v.anim, speed = 1
+      if (e.state === 'chase') { name = a.run; speed = e.burn > 0 ? 0.6 : 1.05 }
+      else if (e.state === 'wander') name = a.walk
+      else if (e.state === 'idle' || e.state === 'notice') name = a.idle
+      if (name !== v.anim || e.state === 'chase') { v.actor.play(name, { speed }); v.anim = name }
+    }
+    // Скрытых убираем из сцены совсем: иначе движок каждый кадр пересчитывает кости всей толпы.
+    if (root.visible !== (root.parent !== null)) { if (root.visible) this.scene.add(root, v.bar); else this.scene.remove(root, v.bar) }
+    if (dead ? v.deadFor < 2.5 : root.visible) v.actor.update(dt)
+
+    if (e.burn > 0) { v.flash = 0.55 + Math.random() * 0.3; v.tint = FIRE_LIGHT }
+    if (v.flash > 0) {
+      v.flash = Math.max(0, v.flash - dt * 6)
+      for (const { m, base, k } of v.mats) { m.emissive.copy(base).lerp(v.tint, v.flash * 0.8); m.emissiveIntensity = k + v.flash * 1.2 }
+    }
+    v.bar.visible = !dead && e.hp < T.hp && level.grid.lineOfSight(p.x, p.z, x, z)
+    if (v.bar.visible) {
+      const f = e.hp / T.hp
+      v.bar.position.set(x, a.barY, z)
+      v.bar.quaternion.copy(this.camera.quaternion)
+      v.fill.scale.x = f
+      v.fill.position.x = -0.61 * (1 - f)
+    }
+  }
+
+  /** Огонь из обеих ладоней и свет вдоль струи. */
+  private updateFlame(dt: number): LightSpec[] {
+    const p = this.world.player, F = TUNING.flame, { grid } = this.world.level
+    if (!p.channel) return []
+    this.mage.root.updateWorldMatrix(true, true)
+    const reach = (a: number) => grid.raycast(p.x, p.z, Math.sin(a), Math.cos(a), F.range + 2)
+    this.effects.flame(this.hands.map((h) => h.getWorldPosition(new THREE.Vector3())), p.rot, F.range, F.spread * 1.6, dt, reach)
+    this.shake = Math.max(this.shake, 0.05)
+    const len = Math.min(F.range, reach(p.rot) - 0.4), flicker = 0.85 + Math.random() * 0.3
+    return [0.18, 0.5, 0.85].map((k) => ({ x: p.x + Math.sin(p.rot) * len * k, z: p.z + Math.cos(p.rot) * len * k, color: FIRE_LIGHT, intensity: 1.7 * flicker, radius: 9 }))
+  }
+
+  /** Щиты, кристаллы маны и портал. */
+  private updateMagic(dt: number, px: number, pz: number): LightSpec[] {
+    const { player: p, crystals, draining, portal, level } = this.world, lights: LightSpec[] = []
+    this.field.update(dt, this.time, px, pz, p.dead ? 0 : p.shield / TUNING.shield.capacity)
+    if (p.shield > 0) lights.push({ x: px, z: pz, color: MANA_LIGHT, intensity: 0.5, radius: 7 })
+
+    this.crystals.forEach((c, i) => {
+      const k = crystals[i].charge / TUNING.crystal.charge, pulse = i === draining ? 0.75 + 0.5 * Math.sin(this.time * 22) : 1 + 0.12 * Math.sin(this.time * 2 + i)
+      c.glow(k * pulse)
+      if (Math.hypot(c.x - px, c.z - pz) < 36) lights.push({ x: c.x, z: c.z, color: MANA_LIGHT, intensity: 0.25 + 1.7 * k * pulse, radius: 9 })
+    })
+    if (draining >= 0) {
+      const c = this.crystals[draining]
+      for (this.drainDebt += dt * 70; this.drainDebt >= 1; this.drainDebt--) this.effects.drain(c.x, c.z, px, pz)
+    }
+
+    const seen = !!portal && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => level.grid.lineOfSight(p.x, p.z, portal.x + a, portal.z + b))
+    this.portal.update(portal, this.time, this.yawNow, seen)
+    if (portal) {
+      if (Math.random() < dt * 40) this.effects.portal(portal.x, portal.z)
+      lights.push({ x: portal.x, z: portal.z, color: PORTAL_LIGHT, intensity: 2.4 * Math.min(1, portal.t) + 0.2 * Math.sin(this.time * 9), radius: 12 })
+    }
+    return lights
+  }
+
+  private updateMeteors(): LightSpec[] {
+    const M = TUNING.meteor, live = this.world.meteors
+    for (const m of live) {
+      let v = this.meteors.get(m.id)
+      if (!v) {
+        v = makeMeteorMesh(M.radius)
+        v.mark.position.x = m.x; v.mark.position.z = m.z
+        this.meteors.set(m.id, v)
+        this.scene.add(v.rock, v.mark)
+      }
+      const k = Math.min(1, m.t / M.delay)
+      // Летит из-за верхнего края экрана, разгоняясь.
+      const h = 1 - k * k, away = h * 7
+      const x = m.x - Math.sin(this.yawNow) * away, y = 0.7 + h * 17, z = m.z - Math.cos(this.yawNow) * away
+      v.rock.position.set(x, y, z)
+      v.rock.rotation.set(this.time * 5, this.time * 3, 0)
+      v.fill.scale.setScalar(Math.max(0.01, M.radius * k))
+      this.effects.meteorTrail(x, y + 0.6, z)
+    }
+    for (const [id, v] of this.meteors) if (!live.some((m) => m.id === id)) { this.scene.remove(v.rock, v.mark); this.meteors.delete(id) }
+    return live.map((m) => ({ x: m.x, z: m.z, color: FIRE_LIGHT, intensity: 0.4 + 4 * (m.t / M.delay) ** 3, radius: 14 }))
+  }
+
+  private updateLoot(): LightSpec[] {
+    const { chests, orbs } = this.world
+    for (const c of chests) {
+      let o = this.chests.get(c.id)
+      if (!o) {
+        o = this.assets.props.get('chest_gold')!.clone()
+        o.position.set(c.x, 0, c.z)
+        o.rotation.y = this.yaw
+        this.chests.set(c.id, o)
+        this.scene.add(o)
+      }
+      // Сундук вырастает из пола с лёгким отскоком, а повреждённый дрожит.
+      const k = Math.min(1, Math.max(0, (c.t - 0.35) / 0.4))
+      const hurt = c.hp < TUNING.loot.chestHp ? Math.sin(this.time * 38) * 0.02 : 0
+      o.scale.setScalar(Math.max(0.001, k + Math.sin(k * Math.PI) * 0.25))
+      o.rotation.z = hurt
+    }
+    for (const [id, o] of this.chests) if (!chests.some((c) => c.id === id)) { this.scene.remove(o); this.chests.delete(id) }
+    for (const b of orbs) {
+      let o = this.orbs.get(b.id)
+      if (!o) { o = makeOrbMesh(); this.orbs.set(b.id, o); this.scene.add(o) }
+      const k = Math.min(1, b.t / 0.4)
+      o.position.set(b.x, 0.5 + k * 0.6 + Math.sin(this.time * 3 + b.id) * 0.12, b.z)
+      o.rotation.set(this.time, this.time * 1.7, 0)
+      o.scale.setScalar(k * (1 + Math.sin(this.time * 6) * 0.08))
+    }
+    for (const [id, o] of this.orbs) if (!orbs.some((b) => b.id === id)) { this.scene.remove(o); this.orbs.delete(id) }
+    return orbs.map((b) => ({ x: b.x, z: b.z, color: ORB_LIGHT, intensity: 1.5 + Math.sin(this.time * 6) * 0.2, radius: 8 }))
+  }
+
+  private updateBalls(dt: number, alpha: number): LightSpec[] {
+    const lights: LightSpec[] = []
+    const alive = new Set<number>()
+    for (const f of this.world.fireballs) {
+      alive.add(f.id)
+      let b = this.balls.get(f.id)
+      if (!b) { b = makeFireballMesh(); this.balls.set(f.id, b); this.scene.add(b) }
+      const x = f.px + (f.x - f.px) * alpha, z = f.pz + (f.z - f.pz) * alpha
+      b.position.set(x, AIM_Y, z)
+      b.rotation.set(this.time * 9, this.time * 13, 0)
+      b.scale.setScalar(this.world.power)
+      const n = Math.random() < dt * 90 - 1 ? 2 : 1
+      for (let i = 0; i < n; i++) this.effects.trail(x - f.dx * 0.3 * (i + 1), AIM_Y, z - f.dz * 0.3 * (i + 1))
+      lights.push({ x, z, color: FIRE_LIGHT, intensity: 3.6, radius: 12 })
+    }
+    for (const [id, b] of this.balls) if (!alive.has(id)) { this.scene.remove(b); this.balls.delete(id) }
+    return lights
+  }
+}
+
+// Полоски здоровья рисуются без общего света, но тоже подчиняются полю зрения.
+withVision(BAR_BACK, 'actor')
+withVision(BAR_FILL, 'actor')

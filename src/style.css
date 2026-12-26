@@ -1,0 +1,51 @@
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; color: #e9dfcb; font: 15px/1.4 Georgia, 'Times New Roman', serif; user-select: none; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+  cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none' stroke-linecap='round'><g stroke='black' stroke-width='4' opacity='.6'><circle cx='16' cy='16' r='8'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6'/></g><g stroke='%23ffb45a' stroke-width='2'><circle cx='16' cy='16' r='8'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6'/></g></svg>") 16 16, crosshair; }
+#vignette, #hurt, #hud, #screen, #fade { position: fixed; inset: 0; pointer-events: none; }
+#vignette { background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 4 / .6)); }
+#hurt { background: radial-gradient(ellipse at center, transparent 45%, rgb(170 10 0 / .75)); opacity: 0; }
+#bars { position: absolute; left: 24px; bottom: 22px; width: 260px; display: grid; gap: 6px; }
+.bar { position: relative; height: 24px; background: #150c0a; border: 2px solid #6b5337; border-radius: 4px; overflow: hidden; }
+.bar i { position: absolute; inset: 0; transform-origin: left; }
+.bar span { position: absolute; inset: 0; text-align: center; font-size: 14px; line-height: 20px; text-shadow: 0 1px 2px #000; }
+#health-fill { background: linear-gradient(#d8452f, #8a1a12); }
+#health.poisoned #health-fill { background: linear-gradient(#86b52c, #3f6312); }
+#mana-fill { background: linear-gradient(#4a86f0, #1b3b96); }
+#shield { border-color: #5f9fd0; }
+#shield-fill { background: linear-gradient(#a9ecff, #2f8fc4); }
+#gear { display: flex; align-items: center; gap: 8px; color: #efe5c6; text-shadow: 0 1px 4px #000; }
+#items { display: flex; gap: 6px; }
+#items span { width: 40px; height: 40px; padding: 4px; background: #2a1a12; border: 2px solid #b08a4e; border-radius: 6px; }
+#items svg, #card svg { display: block; width: 100%; height: 100%; }
+[hidden] { display: none !important; }
+#foes { position: absolute; top: 20px; right: 24px; font-size: 18px; text-shadow: 0 1px 4px #000; }
+#skills { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 10px; }
+.skill { position: relative; width: 56px; height: 56px; background: #2a1a12; border: 2px solid #6b5337; border-radius: 6px; overflow: hidden; }
+.skill span { position: absolute; inset: 0; text-align: center; font-size: 28px; line-height: 46px; }
+.skill b { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font-size: 12px; font-weight: normal; line-height: 13px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+/* Тёмная шторка показывает, сколько осталось ждать. */
+.skill i { position: absolute; inset: 0; z-index: 1; background: rgb(0 0 0 / .72); transform-origin: top; transform: scaleY(0); }
+.skill em { position: absolute; right: 3px; top: 1px; z-index: 2; font-size: 11px; font-style: normal; line-height: 13px; color: #9cc4ff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.skill.ready { border-color: #ffb45a; }
+.skill.poor em { color: #ff7a6a; }
+#power { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; color: #ff7ab0; text-shadow: 0 1px 4px #000; }
+#help { position: absolute; left: 24px; top: 20px; font-size: 13px; opacity: .75; text-shadow: 0 1px 4px #000; }
+#help b { color: #ffb45a; font-weight: normal; }
+#toast { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); font-size: 18px; color: #ffb45a; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity .4s; }
+#toast.on { opacity: 1; }
+#card { position: absolute; right: 24px; top: 60px; width: 320px; padding: 16px 20px; text-align: center; background: rgb(20 12 8 / .88); border: 2px solid #b08a4e; border-radius: 8px; opacity: 0; transform: translateY(-14px); transition: opacity .4s, transform .4s; }
+#card.on { opacity: 1; transform: none; }
+#card h2 { margin: 0 0 8px; font-size: 22px; font-weight: normal; color: #ffb45a; }
+#card h3 { margin: 6px 0 2px; font-size: 18px; font-weight: normal; }
+#card p { margin: 0; font-size: 14px; }
+#card-icon { width: 72px; height: 72px; margin: 0 auto; }
+#card #card-bonus { margin: 6px 0; font-size: 18px; color: #8fe08a; }
+#card #card-next { color: #9cc4ff; }
+#fade { background: #000; opacity: 0; transition: opacity .4s; }
+#fade.on { opacity: 1; }
+#screen { display: grid; place-content: center; text-align: center; background: rgb(2 2 6 / .72); transition: opacity .5s; }
+#screen.off { opacity: 0; }
+#screen h1 { margin: 0; font-size: 56px; font-weight: normal; letter-spacing: .04em; color: #ffb45a; text-shadow: 0 0 30px #c2410c; }
+#screen p { margin: 12px 0 0; font-size: 18px; }
+@media (max-width: 1100px) { #help { display: none; } }
