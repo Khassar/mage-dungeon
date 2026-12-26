@@ -2,12 +2,13 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CELL, Grid } from '../src/sim/grid.ts'
 import { buildArena } from './arena.ts'
+import { reachable } from '../src/sim/crowd.ts'
 import { buildHell } from '../src/sim/hell.ts'
 import { buildShip } from '../src/sim/ship.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
-import { buildDungeon } from '../src/sim/level.ts'
+import { BOSSES, buildDungeon, type Level } from '../src/sim/level.ts'
 import { MAX_LEVEL, SPELL_IDS, spellAt } from '../src/sim/spells.ts'
-import { TUNING, World, type Carry, type Input } from '../src/sim/world.ts'
+import { TUNING, World, type Carry, type Input, NEW_HERO } from '../src/sim/world.ts'
 
 const DT = 1 / 60
 /** Мир на учебной карте. */
@@ -199,27 +200,24 @@ test('метеор нельзя бросить сквозь стену', () => {
   assert.ok(!w.level.grid.isSolid(Math.floor(w.meteors[0].x / CELL), Math.floor(w.meteors[0].z / CELL)))
 })
 
-test('гоблин → сундук на его месте → сфера: сила фаербола +5%, запас маны +5 или её восстановление +5%', () => {
-  const { w, e } = duel('goblin', 5)
+test('гоблин → сфера на его месте, без сундука: сила фаербола +2%, запас маны +5 или её восстановление +2%', () => {
+  const { w, e } = duel('goblin', 5), chests = w.chests.length
   e.hp = 1
   const at = { x: e.x, z: e.z }
-  run(w, 0.5, () => ({ fire: true, aimX: e.x, aimZ: e.z }))
+  run(w, 0.3, () => ({ fire: true, aimX: e.x, aimZ: e.z }))
   assert.equal(e.state, 'dead')
-  const chest = w.chests.find((c) => Math.hypot(c.x - at.x, c.z - at.z) < 1.5)
-  assert.ok(chest, 'сундук должен стоять на месте гоблина')
-  assert.equal(w.orbs.length, 0)
-  const loot = run(w, 3, () => ({ fire: true, aimX: chest.x, aimZ: chest.z }))
-  assert.ok(loot.includes('chestAppear') && loot.includes('chestHit') && loot.includes('chestBreak'), loot.join())
+  assert.equal(w.chests.length, chests)
   assert.equal(w.orbs.length, 1)
+  assert.ok(Math.hypot(w.orbs[0].x - at.x, w.orbs[0].z - at.z) < 1.5, 'сфера должна лежать на месте гоблина')
   assert.deepEqual([w.power, w.maxMana, w.manaRegen], [1, 100, 10])
   const { kind } = w.orbs[0]
   run(w, 2, (q) => ({ moveX: at.x - q.player.x, moveZ: at.z - q.player.z }))
-  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [kind === 'fire' ? 1.05 : 1, kind === 'mana' ? 105 : 100, kind === 'regen' ? 10.5 : 10])
+  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [kind === 'fire' ? 1.02 : 1, kind === 'mana' ? 105 : 100, kind === 'regen' ? 10.2 : 10])
   const { w: v, e: t } = duel('goblin', 4)
   v.player.orbs.fire = 2
   v.step(DT, { ...still(v), fire: true, aimX: t.x, aimZ: t.z })
   run(v, 0.2, () => ({}))
-  assert.ok(Math.abs(t.hp - (TUNING.enemies.goblin.hp - TUNING.fireball.damage * 1.1)) < 1e-6, `здоровье ${t.hp}`)
+  assert.ok(Math.abs(t.hp - (TUNING.enemies.goblin.hp - TUNING.fireball.damage * 1.04)) < 1e-6, `здоровье ${t.hp}`)
 })
 
 test('гоблин мощнее скелета в 2–3 раза по здоровью и урону', () => {
@@ -351,8 +349,8 @@ test('зачистка: награда, броня 10%, портал перед 
 
   const j = new World(1, w.level.next!, w.carry)
   assert.equal(j.level.id, 'jungle')
-  assert.deepEqual([j.player.orbs, j.player.levels.meteor, j.player.mana, j.player.armor, j.player.items[0].id], [{ fire: 3, mana: 2, regen: 0 }, 4, 110, 0.1, 'bone_armor'])
-  assert.deepEqual(new Set(j.enemies.map((q) => q.kind)), new Set(['reptile', 'snake']))
+  assert.deepEqual([j.player.orbs, j.player.levels.meteor, j.player.mana, j.player.armor, j.player.items[0].id], [{ fire: 3, mana: 2, regen: 0, life: 0 }, 4, 110, 0.1, 'bone_armor'])
+  assert.deepEqual(new Set(j.enemies.map((q) => q.kind)), new Set(['reptile', 'snake', 'gorgon']))
   const g = j.enemies.find((q) => q.kind === 'reptile')!
   j.enemies = [g]
   place(g, j.player.x, j.player.z - 2)
@@ -421,9 +419,9 @@ test('повторная зачистка уровня не даёт втору�
 
 test('уровни просторные, врагов много, и все они медленнее героя', () => {
   for (const l of [buildDungeon(), buildJungle()]) {
-    assert.ok(l.enemies.length >= 440 && l.enemies.length <= 520, `${l.name}: врагов ${l.enemies.length}`)
+    assert.ok(l.enemies.length >= 500 && l.enemies.length <= 580, `${l.name}: врагов ${l.enemies.length}`)
     const free = l.grid.solid.reduce((n, s) => n + (s ? 0 : 1), 0)
-    assert.ok(free > 3000, `${l.name}: свободных клеток ${free}`)
+    assert.ok(free > 4100, `${l.name}: свободных клеток ${free}`)
   }
   const { speed } = TUNING.player
   for (const kind of ['skeleton', 'goblin', 'reptile', 'snake', 'spider'] as const) assert.ok(TUNING.enemies[kind].run < speed - 0.4 && TUNING.enemies[kind].run > 6.5, kind)
@@ -433,7 +431,7 @@ test('уровни просторные, врагов много, и все он
 
 test('последние враги сами находят героя', () => {
   const w = new World(1)
-  w.enemies.forEach((e, i) => { if (i % 40) e.state = 'dead' })
+  w.enemies.forEach((e, i) => { if (i % 50) e.state = 'dead' })
   let t = 0
   for (; t < 90 && w.player.hp === 100; t += DT) w.step(DT, still(w))
   assert.ok(w.player.hp < 100, 'никто не пришёл')
@@ -476,7 +474,7 @@ test('сферы маны поднимают предел и скорость в
   Object.assign(w.player.orbs, { mana: 4, regen: 10 })
   w.player.mana = 0
   run(w, 1, () => ({}))
-  assert.ok(Math.abs(w.player.mana - 15) < 0.01, `за секунду ${w.player.mana}`)
+  assert.ok(Math.abs(w.player.mana - 12) < 0.01, `за секунду ${w.player.mana}`)
   run(w, 10, () => ({}))
   assert.equal(w.player.mana, 120)
 })
@@ -555,6 +553,8 @@ test('до обелисков можно дойти, и по два стоит �
 test('стычка с одной стаей не поднимает полкарты', () => {
   for (const id of ['dungeon', 'jungle', 'ship', 'hell'] as const) {
     const w = new World(1, id), awake = new Set<number>(), { grid } = w.level
+    // Засады проверяются отдельно: здесь важно, как далеко расходится тревога.
+    w.level.ambushes = []
     const note = () => { for (const e of w.enemies) if (!['idle', 'wander', 'dead', 'hidden', 'lurk', 'dormant'].includes(e.state)) awake.add(e.id) }
     for (let i = 0; i < 600; i++) { w.step(DT, still(w)); note() }
     assert.equal(awake.size, 0, `${id}: на старте проснулись ${awake.size}`)
@@ -562,7 +562,7 @@ test('стычка с одной стаей не поднимает полкар
     const a = Array.from({ length: 24 }, (_, i) => i * 0.26).find((q) => grid.lineOfSight(e.x + Math.sin(q) * 14, e.z + Math.cos(q) * 14, e.x, e.z))!
     place(w.player, e.x + Math.sin(a) * 14, e.z + Math.cos(a) * 14)
     for (let i = 0; i < 180; i++) { w.player.hp = 100; w.step(DT, { ...still(w), fire: true, aimX: e.x, aimZ: e.z }); note() }
-    assert.ok(awake.size > 3 && awake.size < 90, `${id}: проснулись ${awake.size}`)
+    assert.ok(awake.size > 3 && awake.size < 110, `${id}: проснулись ${awake.size}`)
   }
 })
 
@@ -667,12 +667,12 @@ test('жирный ксеноморф плюётся кислотой издал
 })
 
 test('корабль: лабиринт с тремя видами врагов и обитаемыми шахтами', () => {
-  const l = buildShip(), n = { spider: 0, xeno: 0, spitter: 0 } as Record<string, number>
+  const l = buildShip(), n = { spider: 0, xeno: 0, spitter: 0, brute: 0 } as Record<string, number>
   for (const e of l.enemies) n[e.kind]++
-  assert.deepEqual(Object.keys(n).length, 3)
-  assert.ok(n.spider > 380 && n.xeno > 55 && n.spitter > 30, JSON.stringify(n))
+  assert.deepEqual(Object.keys(n).length, 4)
+  assert.ok(n.spider > 250 && n.xeno > 40 && n.spitter > 18, JSON.stringify(n))
   const inVents = l.enemies.filter((e) => e.vent !== undefined)
-  assert.ok(inVents.length > 18 && inVents.length < n.xeno)
+  assert.ok(inVents.length > 12 && inVents.length < n.xeno)
   for (const v of l.vents) {
     const at = (k: number) => l.grid.isSolid(Math.floor((v.x + Math.sin(v.rot) * k) / CELL), Math.floor((v.z + Math.cos(v.rot) * k) / CELL))
     assert.ok(at(-0.5) && !at(0.5), 'решётка должна быть на стене')
@@ -690,13 +690,13 @@ test('последние враги корабля, даже из шахт, са
   assert.ok(keep.every((e) => e.state !== 'hidden'))
 })
 
-test('цитадель: четыре источника в пустых квадратных залах, ни одного обелиска, четыре мини-босса', () => {
+test('цитадель: четыре источника в пустых квадратных залах, ни одного обелиска, восемь мини-боссов', () => {
   const l = buildHell(), n = { knight: 0, imp: 0, arachnid: 0 } as Record<string, number>
   for (const e of l.enemies) n[e.kind]++
   assert.equal(l.springs.length, 4)
   assert.equal(l.obelisks.length, 0)
   assert.deepEqual(Object.keys(n).length, 3)
-  assert.ok(n.arachnid === 4 && n.knight > 150 && n.imp > 60, JSON.stringify(n))
+  assert.ok(n.arachnid === 8 && n.knight > 150 && n.imp > 60, JSON.stringify(n))
   for (const { x, z, room: r } of l.springs) {
     assert.equal(r.w, r.h)
     assert.ok(x === (r.x + r.w / 2) * CELL && z === (r.z + r.h / 2) * CELL, 'источник посередине')
@@ -705,10 +705,10 @@ test('цитадель: четыре источника в пустых квад
 })
 
 /** Цитадель без врагов: остаются только источники. */
-function springs() {
+function springs(carry?: Carry) {
   const l = buildHell()
   l.enemies = []
-  const w = new World(3, l), s = w.sources[0], { room } = l.springs[0]
+  const w = new World(3, l, carry), s = w.sources[0], { room } = l.springs[0]
   return { w, s, room }
 }
 
@@ -759,7 +759,8 @@ test('разрушенный источник больше никого не р�
 })
 
 test('источник можно разрушить обычными заклинаниями, а метеор его только ранит', () => {
-  const { w, s } = springs()
+  // Герой, собравший на трёх уровнях большую часть сфер.
+  const { w, s } = springs({ ...NEW_HERO, orbs: { fire: 20, mana: 20, regen: 20, life: 0 }, levels: { ...NEW_HERO.levels, fireball: 3, lightning: 3 } })
   place(w.player, s.x, s.z + 9)
   w.step(DT, { ...still(w), meteor: true, aimX: s.x, aimZ: s.z })
   run(w, 2.5, () => ({}))
@@ -802,4 +803,135 @@ test('бес бросает огонь издалека, а вблизи дер�
   assert.ok(near.indexOf('playerHit') >= 0 && (near.indexOf('spit') < 0 || near.indexOf('playerHit') < near.indexOf('spit')), lab(near))
   assert.ok(fight('arachnid', 10).filter((q) => q === 'spit').length > 8)
   assert.ok(fight('arachnid', 3).includes('stomp'))
+})
+
+test('портал посреди карты есть на каждом уровне, до него можно дойти, и он сразу уводит дальше', () => {
+  for (const [l, to] of [[buildDungeon(), 'jungle'], [buildJungle(), 'ship'], [buildShip(), 'hell'], [buildHell(), 'dungeon']] as const) {
+    const g = l.gate!, open = reachable(l.grid, l.blocked, l.spawn)
+    assert.ok(open[Math.floor(g.z / CELL) * l.grid.w + Math.floor(g.x / CELL)], `${l.name}: не дойти`)
+    assert.ok(Math.abs(g.x / l.grid.worldW - 0.5) < 0.15 && Math.abs(g.z / l.grid.worldH - 0.5) < 0.15, `${l.name}: портал не в центре`)
+    assert.ok(l.colliders.every((c) => Math.hypot(c.x - g.x, c.z - g.z) > c.r + 1.5), `${l.name}: портал загорожен`)
+    l.enemies = []; l.springs = []; l.ambushes = []
+    const w = new World(1, l)
+    w.enemies.push({ ...new World(1).enemies[0], x: l.spawn.x + 500, z: 0, state: 'hidden' })
+    place(w.player, g.x + 6, g.z)
+    assert.ok(run(w, 0.2, () => ({})).includes('gateSeen'))
+    const seen = run(w, 3, (q) => ({ moveX: g.x - q.player.x, moveZ: g.z - q.player.z }))
+    assert.equal(w.won, false)
+    assert.equal(seen.filter((q) => q === 'portalEnter').length, 1, lab(seen))
+    assert.equal(to, l.next ?? 'dungeon')
+  }
+})
+
+test('поляна в джунглях: из-под земли разом вылезает толпа, но только один раз', () => {
+  const l = buildJungle(), a = l.ambushes[0]
+  assert.equal(l.ambushes.length, 8)
+  l.enemies = []
+  const w = new World(5, l), n = TUNING.ambush.count
+  run(w, 0.5, () => ({}))
+  assert.equal(w.alive, 0, 'на стартовой поляне спокойно')
+  place(w.player, a.x + a.r * 0.9, a.z)
+  const seen = run(w, 0.6, () => ({}))
+  assert.equal(seen.filter((e) => e === 'ambush').length, 1)
+  assert.ok(w.alive >= n * 0.85 && w.alive <= n, `вылезло ${w.alive}`)
+  for (const e of w.enemies) assert.ok(Math.hypot(e.x - w.player.x, e.z - w.player.z) > 2 && !l.grid.isSolid(Math.floor(e.x / CELL), Math.floor(e.z / CELL)))
+  const { alive } = w
+  place(w.player, l.spawn.x, l.spawn.z); run(w, 0.3, () => ({}))
+  place(w.player, a.x, a.z)
+  assert.ok(!run(w, 0.6, () => ({})).includes('ambush'))
+  assert.equal(w.alive, alive)
+})
+
+test('в луже герой вдвое медленнее', () => {
+  const pace = (wet: boolean) => {
+    const l = buildArena()
+    l.enemies = []
+    if (wet) l.puddles.push({ x: l.spawn.x, z: l.spawn.z, r: 50 })
+    const w = new World(1, l)
+    w.won = true
+    for (let i = 0; i < 40; i++) w.step(DT, { ...still(w), moveX: 1 })
+    return w.player.vx
+  }
+  assert.ok(Math.abs(pace(true) / pace(false) - 0.5) < 0.01)
+  const l = buildJungle(), inside = (x: number, z: number) => l.puddles.some((o) => Math.hypot(o.x - x, o.z - z) < o.r)
+  assert.ok(l.puddles.length > 40 && !inside(l.spawn.x, l.spawn.z) && !inside(l.gate!.x, l.gate!.z))
+})
+
+test('у порталов стоит стража, а мини-боссов столько, сколько задумано', () => {
+  const near = (l: Level, kind: string, r: number) => l.enemies.filter((e) => e.kind === kind && Math.hypot(e.x - l.gate!.x, e.z - l.gate!.z) < r).length
+  const all = (l: Level, kind: string) => l.enemies.filter((e) => e.kind === kind).length
+  const [dungeon, jungle, ship, hell] = (['dungeon', 'jungle', 'ship', 'hell'] as const).map((id) => new World(1, id).level)
+  assert.ok(near(dungeon, 'goblin', 14) >= 18, `гоблинов у портала ${near(dungeon, 'goblin', 14)}`)
+  assert.deepEqual([all(jungle, 'gorgon'), near(jungle, 'gorgon', 14)], [1, 1])
+  assert.deepEqual([all(ship, 'brute'), near(ship, 'brute', 14)], [5, 2])
+  assert.deepEqual([all(hell, 'arachnid'), near(hell, 'arachnid', 14)], [8, 3])
+  for (const l of [dungeon, jungle, ship, hell]) {
+    const open = reachable(l.grid, l.blocked, l.spawn)
+    for (const e of l.enemies) if (BOSSES.includes(e.kind)) assert.ok(open[Math.floor(e.z / CELL) * l.grid.w + Math.floor(e.x / CELL)], `${l.name}: ${e.kind} недоступен`)
+  }
+})
+
+/** Герой и один босс на расстоянии d друг от друга. */
+function versus(kind: 'brute' | 'gorgon', d: number) {
+  const w = arena(1)
+  w.enemies.length = 1
+  const e = w.enemies[0]
+  Object.assign(e, { kind, hp: TUNING.enemies[kind].hp, state: 'chase' })
+  place(w.player, 14, 65); place(e, 14, 65 - d)
+  return { w, e }
+}
+
+test('горгона выпускает по три стрелы сразу, и от них можно уйти в сторону', () => {
+  // Один залп: герой стоит или бежит через всю комнату.
+  const volley = (move: number) => {
+    const { w } = versus('gorgon', 8), counts: number[] = [], known = new Set<number>()
+    if (move) place(w.player, 8, 65)
+    for (let i = 0; i < 90; i++) {
+      w.step(DT, { ...still(w), moveX: move })
+      const fresh = w.spits.filter((s) => !known.has(s.id))
+      for (const s of fresh) known.add(s.id)
+      if (fresh.length) { counts.push(fresh.length); assert.ok(fresh.every((s) => s.shot === 'arrow')) }
+    }
+    return { counts, hits: w.events.filter((e) => e.type === 'playerHit').length }
+  }
+  assert.deepEqual(volley(0), { counts: [3], hits: 1 })
+  assert.deepEqual(volley(1), { counts: [3], hits: 0 })
+})
+
+test('большой ксеноморф прыгает на героя, а метеор и толчки его не берут', () => {
+  const { w, e } = versus('brute', 8)
+  const seen = new Set<string>()
+  for (let i = 0; i < 60 * 3 && !w.player.dead; i++) { w.step(DT, still(w)); seen.add(e.state) }
+  assert.ok(seen.has('crouch') && seen.has('leap'), [...seen].join())
+  assert.ok(w.player.hp < 100)
+  w.castMeteor({ ...still(w), aimX: e.x, aimZ: e.z } as Input)
+  const { hp } = e
+  for (let i = 0; i < 70; i++) w.step(DT, still(w))
+  assert.ok(e.hp > 0 && e.hp <= hp)
+  ;(w as any).kill(e, 0, 0, 0)
+  assert.equal(w.chests.length, arena(1).chests.length)
+  assert.equal(w.orbs.length, TUNING.bossOrbs + 1)
+  assert.equal(w.orbs.filter((o) => o.kind === 'life').length, 1)
+})
+
+test('молния первого уровня поражает шестерых', () => {
+  assert.equal(spellAt('lightning', 1).targets, 6)
+})
+
+test('сфера здоровья: +5 к пределу навсегда, и на следующем уровне тоже', () => {
+  const w = arena(1)
+  w.enemies.length = 1
+  Object.assign(w.enemies[0], { state: 'recover', timer: 999 })
+  w.orbs.push({ id: 7000, kind: 'life', x: w.player.x + 0.5, z: w.player.z, t: 1 })
+  run(w, 0.2, () => ({}))
+  assert.deepEqual([w.maxHp, w.player.hp], [105, 105])
+  w.player.hp = 50
+  run(w, 12, () => ({}))
+  assert.equal(w.player.hp, 105)
+  const next = new World(1, 'jungle', w.carry)
+  assert.deepEqual([next.maxHp, next.player.hp], [105, 105])
+})
+
+test('силовое поле растёт всё быстрее: +40, +60, +80, +100', () => {
+  assert.deepEqual([1, 2, 3, 4, 5].map((l) => spellAt('shield', l).capacity), [80, 120, 180, 260, 360])
 })

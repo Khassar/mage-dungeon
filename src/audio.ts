@@ -62,6 +62,12 @@ const SETS = {
   spawn: { takes: 2, gain: 0.45 },
   source_break: { takes: 1, gain: 1.1 },
   hell: { takes: 1, gain: 0.2 },
+  ambush: { takes: 1, gain: 1.1 },
+  splash: { takes: 3, gain: 0.3 },
+  gorgon: { takes: 1, gain: 0.95 },
+  gorgon_death: { takes: 1, gain: 1 },
+  arrows: { takes: 2, gain: 0.7 },
+  brute: { takes: 2, gain: 0.95 },
 } as const
 
 export type Sound = keyof typeof SETS

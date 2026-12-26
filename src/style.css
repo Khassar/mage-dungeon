@@ -36,7 +36,14 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 .skill .level { position: absolute; left: 3px; bottom: 16px; z-index: 2; width: 5px; height: 29px; background: repeating-linear-gradient(0deg, transparent 0 5px, #2a1a12 5px 6px), linear-gradient(0deg, #ffd24a var(--level), #0009 var(--level)); }
 #shrines { position: absolute; top: 46px; right: 24px; color: #c9a4ff; text-shadow: 0 1px 4px #000; }
 #power .mana { color: #7fb4ff; }
-#power .regen { color: #6fe0a0; }
+#power .regen { color: #ffd257; }
+#power .life { color: #6df06d; }
+.note { position: absolute; left: 0; top: 0; animation: note 2.2s forwards; }
+.note span { display: block; width: max-content; transform: translate(-50%, -100%); font-size: 19px; font-weight: bold; text-shadow: 0 0 4px #000, 0 1px 3px #000, 0 0 12px #000; color: #ff8fbe; }
+.note.mana span { color: #8fc0ff; }
+.note.regen span { color: #ffd257; }
+.note.life span { color: #6df06d; font-size: 22px; }
+@keyframes note { 0% { opacity: 0; margin-top: 10px; } 10% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -34px; } }
 #obelisk { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 16px; overflow: auto; text-align: center; background: rgb(6 2 14 / .66); pointer-events: auto; animation: appear .3s; }
 #obelisk h2 { margin: 0; font-size: 32px; font-weight: normal; color: #d3b3ff; text-shadow: 0 0 24px #7a3cff; }
 #obelisk p { margin: 0 0 8px; }

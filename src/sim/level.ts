@@ -1,7 +1,7 @@
 import { CELL, Grid } from './grid.ts'
-import { crowd, rng } from './crowd.ts'
+import { crowd, guard, reachable, rng } from './crowd.ts'
 
-export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'source'
+export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'brute' | 'gorgon' | 'source'
 export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell'
 /** Порядок уровней: по нему же их выбирают цифрами. */
 export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell']
@@ -37,6 +37,12 @@ export interface Level {
   obelisks: { x: number; z: number }[]
   /** Источники, из которых лезут враги, пока их не разрушишь; просыпаются, когда герой входит в их зал. */
   springs: { x: number; z: number; room: Room }[]
+  /** Портал посреди карты: открыт с самого начала. */
+  gate: { x: number; z: number } | null
+  /** Засады: стоит герою подойти к середине ближе r, из-под земли вырывается толпа. */
+  ambushes: { x: number; z: number; r: number }[]
+  /** Лужи: круги, в которых герой вязнет. */
+  puddles: { x: number; z: number; r: number }[]
   /** Озёра лавы. */
   pools: { x: number; z: number; r: number }[]
   colliders: Collider[]
@@ -79,8 +85,16 @@ export const PROP_COLLIDERS: Record<string, [number, number, number][]> = {
   bed_decorated: [[0, -0.7, 0.85], [0, 0.7, 0.85]],
 }
 
-/** Комнаты: x, z, w, h в клетках; decor — что стоит вдоль стен. */
-const ROOMS: (Room & { decor: string[] })[] = [
+/** Во сколько раз уровень крупнее своего чертежа по стороне: площадь больше на 20%. */
+export const GROW = Math.sqrt(1.2)
+/** Прямоугольник чертежа в увеличенных клетках: общие края комнат и проходов остаются общими. */
+export function grown(x: number, z: number, w: number, h: number): [number, number, number, number] {
+  const a = Math.round(x * GROW), b = Math.round(z * GROW)
+  return [a, b, Math.round((x + w) * GROW) - a, Math.round((z + h) * GROW) - b]
+}
+
+/** Комнаты чертежа: x, z, w, h в клетках; decor — что стоит вдоль стен. */
+const PLAN: (Room & { decor: string[] })[] = [
   { name: 'Вход', x: 5, z: 48, w: 14, h: 13, tint: 0x8f8778, decor: ['barrel_large', 'box_large'] },
   { name: 'Кладовая', x: 26, z: 46, w: 15, h: 15, tint: 0x8c7a62, decor: ['barrel_large', 'crates_stacked', 'box_stacked', 'keg_decorated', 'barrel_small_stack', 'box_large'] },
   { name: 'Колонный зал', x: 5, z: 22, w: 21, h: 19, tint: 0x7d8590, decor: ['barrel_small_stack', 'box_large'] },
@@ -92,6 +106,8 @@ const ROOMS: (Room & { decor: string[] })[] = [
   { name: 'Святилище', x: 79, z: 10, w: 20, h: 22, tint: 0x82769a, decor: ['barrel_small_stack', 'box_large'] },
   { name: 'Оружейная', x: 79, z: 40, w: 19, h: 20, tint: 0x8d8272, decor: ['crates_stacked', 'box_stacked', 'barrel_large', 'box_large'] },
 ]
+
+const ROOMS = PLAN.map((r) => { const [x, z, w, h] = grown(r.x, r.z, r.w, r.h); return { ...r, x, z, w, h } })
 
 /** Коридоры и проёмы: x, z, w, h в клетках. Ширина не меньше четырёх, чтобы в них помещалась толпа. */
 const CORRIDORS: [number, number, number, number][] = [
@@ -131,11 +147,18 @@ export const rewards = {
   demon_crown: { id: 'demon_crown', name: 'Корона цитадели', text: 'Рога поверженных демонов, в которых ещё тлеет адский огонь', armor: 0.1 },
 } satisfies Record<Reward['id'], Reward>
 
+/** Мини-боссы: видны их полоски здоровья, метеор их не убивает, а толпа и взрывы не сдвигают. */
+export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon']
+
+/** Сколько гоблинов стоит вокруг портала сверх обычных стай. */
+const GATE_GOBLINS = 18
+
 export function buildDungeon(): Level {
-  const grid = new Grid(103, 66), rand = rng(21)
+  const grid = new Grid(Math.ceil(103 * GROW), Math.ceil(66 * GROW)), rand = rng(21)
   for (const r of ROOMS) grid.carve(r.x, r.z, r.w, r.h)
-  for (const c of CORRIDORS) grid.carve(...c)
-  for (const b of BLOCKS) grid.fill(...b)
+  for (const c of CORRIDORS) grid.carve(...grown(...c))
+  // Колонны остаются прежней толщины, растут только длинные перегородки.
+  for (const [x, z, w, h] of BLOCKS) { const [i, j, k, l] = grown(x, z, w, h); grid.fill(i, j, w > 2 ? k : w, h > 2 ? l : h) }
   grid.finalize()
 
   const colliders: Collider[] = [], props: Prop[] = [], torches: Torch[] = []
@@ -144,7 +167,7 @@ export function buildDungeon(): Level {
     props.push({ model, x, z, rot, scale: 1 })
     for (const [dx, dz, r] of PROP_COLLIDERS[model] ?? []) colliders.push({ x: x + dx * c + dz * s, z: z - dx * s + dz * c, r })
   }
-  for (const p of CENTER) put(...p)
+  for (const [model, x, z, q] of CENTER) put(model, x * GROW, z * GROW, q)
 
   /** Клетка у стены, рядом с которой нет прохода. */
   const wallAt = (cx: number, cz: number, dx: number, dz: number, clear: number) => {
@@ -193,15 +216,20 @@ export function buildDungeon(): Level {
     }
   }
   for (const c of crystals) colliders.push({ ...c, r: CRYSTAL_RADIUS })
-  const obelisks = OBELISKS.map(([x, z]) => ({ x: x * CELL, z: z * CELL }))
+  const obelisks = OBELISKS.map(([x, z]) => ({ x: x * GROW * CELL, z: z * GROW * CELL }))
   for (const o of obelisks) colliders.push({ ...o, r: OBELISK_RADIUS })
   const blocked = blockCells(grid, colliders)
-  const spawn = { x: 12 * CELL, z: 55.5 * CELL }
+  const spawn = { x: 12 * GROW * CELL, z: 55.5 * GROW * CELL }, throne = ROOMS.find((r) => r.name === 'Тронный зал')!
+
+  const gate = { x: (throne.x + throne.w / 2) * CELL, z: (throne.z + throne.h / 2) * CELL }
+  const enemies: Level['enemies'] = crowd(grid, blocked, spawn, ROOMS.slice(1).map((r) => ({ x: r.x + r.w / 2, z: r.z + r.h / 2, rx: r.w / 2 - 2, rz: r.h / 2 - 2, packs: Math.max(2, Math.round((r.w * r.h) / 165)) })), { small: 'skeleton', big: 'goblin', size: 21, leaders: 1.8 }, rand)
+  // Портал сторожит толпа гоблинов.
+  guard(reachable(grid, blocked, spawn), grid, enemies, gate, 'goblin', GATE_GOBLINS, 4)
 
   return {
     id: 'dungeon', name: 'Подземелье', cleared: 'Подземелье зачищено', next: 'jungle', reward: rewards.bone_armor,
-    grid, rooms: ROOMS, props, torches, lamps: [], vents: [], springs: [], pools: [], crystals, obelisks, colliders, blocked, spawn,
-    enemies: crowd(grid, blocked, spawn, ROOMS.slice(1).map((r) => ({ x: r.x + r.w / 2, z: r.z + r.h / 2, rx: r.w / 2 - 2, rz: r.h / 2 - 2, packs: Math.max(2, Math.round((r.w * r.h) / 165)) })), { small: 'skeleton', big: 'goblin', size: 21, leaders: 1.8 }, rand),
-    chests: [{ x: 62 * CELL, z: 17 * CELL }],
+    grid, rooms: ROOMS, props, torches, lamps: [], vents: [], springs: [], pools: [], ambushes: [], puddles: [], gate, crystals, obelisks, colliders, blocked, spawn,
+    enemies,
+    chests: [{ x: 62 * GROW * CELL, z: 17 * GROW * CELL }],
   }
 }

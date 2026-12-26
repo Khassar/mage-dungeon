@@ -34,6 +34,14 @@ function changes<K extends SpellId>(id: K, level: number): string {
   return SPELL[id].rows.map(([label, f]) => row(label, f)).join('') + row('Мана', (s) => num(s.cost) + (id === 'flame' ? '/с' : ''), 'cost')
 }
 
+/** Что написать над подобранной сферой. */
+const EFFECT: Record<OrbKind, string> = {
+  fire: `+${Math.round(TUNING.orb.fire * 100)}% к силе фаербола`,
+  mana: `+${TUNING.orb.mana} к запасу маны`,
+  regen: `+${Math.round(TUNING.orb.regen * 100)}% к восстановлению маны`,
+  life: `+${TUNING.orb.life} к запасу здоровья`,
+}
+
 /** Всё, что нарисовано поверх игры: полоски, умения, вещи, сообщения, выбор у обелиска. */
 export class Hud {
   private toastTimer = 0
@@ -42,6 +50,8 @@ export class Hud {
   private shownLevels = ''
   private shownOrbs = ''
   private openedAt = 0
+  /** Надписи над подобранными сферами: висят в той точке уровня, где сфера съедена. */
+  private notes: { el: HTMLElement; x: number; z: number; row: number }[] = []
   readonly map = new Minimap($('map') as HTMLCanvasElement)
   private onPick: ((id: SpellId | null) => void) | null = null
 
@@ -90,12 +100,27 @@ export class Hud {
     $('obelisk').hidden = true
   }
 
-  toast(s: string) {
+  toast(s: string, ms = 1600) {
     $('toast').textContent = s
     $('toast').classList.add('on')
     clearTimeout(this.toastTimer)
-    this.toastTimer = window.setTimeout(() => $('toast').classList.remove('on'), 1600)
+    this.toastTimer = window.setTimeout(() => $('toast').classList.remove('on'), ms)
   }
+
+  /** Эффект сферы — прямо там, где её подобрали. Если подобрали сразу несколько, строки встают друг над другом. */
+  orbNote(kind: OrbKind, x: number, z: number) {
+    const el = document.createElement('div'), busy = new Set(this.notes.map((n) => n.row))
+    let row = 0
+    while (busy.has(row)) row++
+    const note = { el, x, z, row }
+    el.className = `note ${kind}`
+    el.innerHTML = `<span>${EFFECT[kind]}</span>`
+    el.onanimationend = () => { el.remove(); this.notes = this.notes.filter((n) => n !== note) }
+    this.notes.push(note)
+    $('notes').append(el)
+  }
+
+  clearNotes() { this.notes = []; $('notes').replaceChildren() }
 
   /** Большая карточка с наградой за уровень. */
   reward(item: Reward, fresh: boolean, cleared: string, last: boolean) {
@@ -112,14 +137,16 @@ export class Hud {
 
   hideCard() { $('card').classList.remove('on') }
 
-  update(world: World, hurt: number, yaw: number) {
+  update(world: World, hurt: number, yaw: number, toScreen: (x: number, y: number, z: number) => { x: number; y: number }) {
+    for (const n of this.notes) { const at = toScreen(n.x, 2.4, n.z); n.el.style.transform = `translate(${at.x.toFixed(1)}px, ${(at.y - n.row * 26).toFixed(1)}px)` }
     this.map.draw(world, yaw)
-    const p = world.player, T = TUNING, S = world.spells
+    const p = world.player, S = world.spells
     const bar = (id: string, value: number, max: number) => {
       $(`${id}-fill`).style.transform = `scaleX(${value / max})`
       $(`${id}-text`).textContent = `${Math.round(value)}`
     }
-    bar('health', Math.ceil(p.hp), T.player.hp)
+    bar('health', Math.ceil(p.hp), world.maxHp)
+    $('health-text').textContent = `${Math.ceil(p.hp)} / ${world.maxHp}`
     bar('mana', p.mana, world.maxMana)
     $('mana-text').textContent = `${Math.round(p.mana)} / ${world.maxMana}`
     $('health').classList.toggle('poisoned', p.poison > 0)
@@ -156,7 +183,7 @@ export class Hud {
     const orbs = Object.values(p.orbs).join()
     if (orbs !== this.shownOrbs) {
       this.shownOrbs = orbs
-      const parts = [['fire', `Фаербол +${this.bonus(world, 'fire')}%`], ['mana', `Запас маны +${this.bonus(world, 'mana')}`], ['regen', `Приток маны +${this.bonus(world, 'regen')}%`]] as const
+      const parts = [['fire', `Фаербол +${this.bonus(world, 'fire')}%`], ['mana', `Запас маны +${this.bonus(world, 'mana')}`], ['regen', `Приток маны +${this.bonus(world, 'regen')}%`], ['life', `Здоровье +${this.bonus(world, 'life')}`]] as const
       $('power').innerHTML = parts.filter(([k]) => p.orbs[k]).map(([k, t]) => `<span class="${k}">${t}</span>`).join(' · ')
     }
 
@@ -171,6 +198,6 @@ export class Hud {
     $('hurt').style.opacity = String(Math.min(1, hurt))
   }
 
-  /** Сколько дали съеденные сферы: проценты, а для запаса маны — единицы. */
-  bonus(world: World, kind: OrbKind) { return Math.round(world.player.orbs[kind] * TUNING.orb[kind] * (kind === 'mana' ? 1 : 100)) }
+  /** Сколько дали съеденные сферы: проценты, а для запаса маны и здоровья — единицы. */
+  bonus(world: World, kind: OrbKind) { return Math.round(world.player.orbs[kind] * TUNING.orb[kind] * (kind === 'mana' || kind === 'life' ? 1 : 100)) }
 }

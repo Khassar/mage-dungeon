@@ -59,7 +59,7 @@ await page.keyboard.press('e', { delay: 400 })
 await until('game.world.player.meteorCd > 0')
 await until('game.sfx.played.meteor_fall && game.sfx.played.meteor_hit')
 await page.evaluate(`(() => { const w = game.world, p = w.player; w.orbs.push({ id: 5000, kind: 'fire', x: p.x + 1, z: p.z, t: 0 }) })()`)
-await until(`game.world.player.orbs.fire === 1 && document.getElementById('power').textContent === 'Фаербол +5%'`)
+await until(`game.world.player.orbs.fire === 1 && document.getElementById('power').textContent === 'Фаербол +2%' && document.querySelector('.note.fire')?.textContent === '+2% к силе фаербола'`)
 await until('game.sfx.played.power_up')
 console.log('струя, метеор, сфера: ok')
 // Посреди игры ни R, ни Enter уровень не сбрасывают.
@@ -73,7 +73,7 @@ assert.ok(await page.evaluate('game.world === before && game.world.player.orbs.f
 for (const view of ['диагональ', 'прямо']) {
   for (const [key, ax, ay] of [['w', 0, 1], ['d', 1, 0]]) {
     const d = await page.evaluate(([key]) => new Promise((done) => {
-      const p = game.world.player, x0 = p.x = p.px = 24, z0 = p.z = p.pz = 111
+      const p = game.world.player, x0 = p.x = p.px = 26, z0 = p.z = p.pz = 121
       dispatchEvent(new KeyboardEvent('keydown', { code: 'Key' + key.toUpperCase() }))
       const t = setInterval(() => {
         const q = game.world.player

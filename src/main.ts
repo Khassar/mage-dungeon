@@ -24,6 +24,8 @@ const VOICE: Record<EnemyKind, { notice: Sound; hit: Sound; death: Sound }> = {
   knight: { notice: 'growl', hit: 'bone_hit', death: 'bone_death' },
   imp: { notice: 'imp_growl', hit: 'goblin_hit', death: 'imp_death' },
   arachnid: { notice: 'arachnid', hit: 'xeno_hit', death: 'arachnid_death' },
+  brute: { notice: 'brute', hit: 'xeno_hit', death: 'xeno_death' },
+  gorgon: { notice: 'gorgon', hit: 'reptile_hit', death: 'gorgon_death' },
   source: { notice: 'source_wake', hit: 'bone_hit', death: 'source_break' },
 }
 const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship', hell: 'hell' }
@@ -55,6 +57,7 @@ async function main() {
     hurt = 0
     hud.hideCard()
     hud.closeChoice()
+    hud.clearNotes()
     screen.classList.add('off')
     $('fade').classList.remove('on')
   }
@@ -95,7 +98,7 @@ async function main() {
     const p = world.player
     sfx.listen(p.x, p.z, view.yaw, (x, z) => !world.level.grid.lineOfSight(p.x, p.z, x, z))
     walked += Math.hypot(p.x - p.px, p.z - p.pz)
-    if (walked > 2.9) { walked = 0; sfx.play('step', { pitch: 0.12 }) }
+    if (walked > 2.9) { walked = 0; sfx.play(world.wet ? 'splash' : 'step', { pitch: 0.12 }) }
     sfx.sustain('flame', p.channel)
     sfx.sustain('crystal', world.draining >= 0, 0.25)
     const crate = world.level.id === 'ship' ? 'container' : 'chest_break'
@@ -109,18 +112,19 @@ async function main() {
         case 'enemyNotice': sfx.play(voice.notice, { ...pos, pitch: 0.14 }); break
         case 'enemyHit': sfx.play(voice.hit, { ...pos, pitch: 0.1 }); break
         case 'enemyDead': sfx.play(voice.death, pos); break
-        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' || at?.kind === 'imp' ? undefined : at?.kind === 'arachnid' ? sfx.play('servo', { ...pos, volume: 1.6 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
+        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' || at?.kind === 'imp' || at?.kind === 'gorgon' ? undefined : at?.kind === 'arachnid' ? sfx.play('servo', { ...pos, volume: 1.6 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
         case 'playerHit': sfx.play('hurt'); break
         case 'ventBurst': sfx.play('vent', pos); break
         case 'leap': sfx.play('swing', { ...pos, volume: 1.3 }); break
-        case 'spit': sfx.play(at?.kind === 'imp' ? 'imp_throw' : at?.kind === 'arachnid' ? 'plasma' : 'spit', { ...pos, pitch: 0.12 }); break
-        case 'acidHit': ev.shot === 'acid' ? sfx.play('acid', { ...pos, pitch: 0.12 }) : sfx.play('explosion', { ...pos, pitch: 0.2, volume: ev.shot === 'fire' ? 0.4 : 0.15 }); break
+        case 'spit': sfx.play(at?.kind === 'imp' ? 'imp_throw' : at?.kind === 'arachnid' ? 'plasma' : at?.kind === 'gorgon' ? 'arrows' : 'spit', { ...pos, pitch: 0.12 }); break
+        case 'acidHit': if (ev.shot === 'arrow') { sfx.play('bone_hit', { ...pos, volume: 0.3, pitch: 0.2 }); break } ev.shot === 'acid' ? sfx.play('acid', { ...pos, pitch: 0.12 }) : sfx.play('explosion', { ...pos, pitch: 0.2, volume: ev.shot === 'fire' ? 0.4 : 0.15 }); break
         case 'bossShield': sfx.play('shield_hit', { ...pos, volume: ev.broken ? 1.5 : 0.6, pitch: 0.12 }); break
         case 'stomp': sfx.play('meteor_hit', { ...pos, volume: 0.45 }); break
         case 'sourceWake': sfx.play('source_wake', pos); break
         case 'sourceHit': sfx.play('chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
         case 'sourceBreak': sfx.play('source_break', pos); break
-        case 'spawn': sfx.play('spawn', { ...pos, pitch: 0.12 }); break
+        case 'ambush': sfx.play('ambush', { pitch: 0.08 }); break
+        case 'spawn': if (world.level.id === 'hell') sfx.play('spawn', { ...pos, pitch: 0.12 }); break
         case 'playerDead': sfx.play('defeat', { pitch: 0 }); break
         case 'meteorCast': sfx.play('meteor_fall', pos); break
         case 'meteorLand': sfx.play('meteor_hit', pos); break
@@ -146,7 +150,7 @@ async function main() {
     const { player: p, level, enemies } = world, ship = level.id === 'ship' && !world.won && !p.dead
     const near = (o: { x: number; z: number }, d: number) => Math.hypot(o.x - p.x, o.z - p.z) < d
     // Сердце колотится, когда ксеноморф вышел на охоту и он рядом, — даже если его ещё не видно.
-    sfx.sustain('heartbeat', ship && (p.hp < 35 || enemies.some((e) => e.kind === 'xeno' && e.awake && e.state !== 'dead' && near(e, 24))), 0.8)
+    sfx.sustain('heartbeat', ship && (p.hp < 35 || enemies.some((e) => (e.kind === 'xeno' ? e.awake : e.kind === 'brute' && e.state !== 'idle' && e.state !== 'wander') && e.state !== 'dead' && near(e, 24))), 0.8)
     // Шаги арахнида слышно издалека.
     if ((servo -= dt) < 0) {
       servo = 0.42
@@ -183,8 +187,10 @@ async function main() {
         case 'noMana': hud.toast('Не хватает маны'); break
         case 'noTarget': hud.toast('Рядом с курсором нет врага'); break
         case 'poisoned': hud.toast('Вы отравлены!'); break
-        case 'orbEaten': hud.toast({ fire: `Фаербол усилен: +${hud.bonus(world, 'fire')}%`, mana: `Запас маны: ${world.maxMana}`, regen: `Мана восстанавливается быстрее: +${hud.bonus(world, 'regen')}%` }[e.kind]); break
+        case 'orbEaten': hud.orbNote(e.kind, e.x, e.z); break
         case 'obeliskBusy': hud.toast('Улучшение откроется, когда рядом не будет врагов'); break
+        case 'ambush': hud.toast('Засада! Они лезут из-под земли'); break
+        case 'gateSeen': hud.toast(e.last ? 'Портал: войдите, чтобы пойти на новый круг со всеми вещами' : 'Портал: войдите, чтобы перейти на следующий уровень', 3500); break
         case 'sourceWake': hud.toast('Источник пробудился! Разрушьте его'); break
         case 'sourceBreak': hud.toast('Источник разрушен: подойдите и улучшите заклинание'); break
         case 'obelisk': openObelisk(e.index); break
@@ -207,6 +213,7 @@ async function main() {
     messages(events)
   }
 
+  const toScreen = (x: number, y: number, z: number) => view.toScreen(x, y, z)
   let last = performance.now(), acc = 0
   const frame = (now: number) => {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
@@ -217,7 +224,7 @@ async function main() {
     while (acc >= STEP) { advance(STEP); acc -= STEP }
     hurt *= Math.exp(-dt * 3)
     view.render(dt, acc / STEP, controls.pointer, controls.zoom)
-    hud.update(world, hurt, view.heading)
+    hud.update(world, hurt, view.heading, toScreen)
   }
 
   addEventListener('resize', () => { if (hud.choosing) view.render(0, 1, controls.pointer, controls.zoom) })
@@ -235,7 +242,7 @@ async function main() {
             for (; i < Math.round((n * (f + 1)) / frames); i++) advance(STEP)
             view.render(seconds / frames, 1, controls.pointer, controls.zoom)
           }
-          hud.update(world, hurt, view.heading)
+          hud.update(world, hurt, view.heading, toScreen)
         },
       },
     })

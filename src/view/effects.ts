@@ -23,9 +23,10 @@ const RUNE = new THREE.Color(2.2, 0.9, 4.2)
 const DUSK = new THREE.Color(0.2, 0.02, 0.5)
 /** Цвета сфер: ядро, оболочка и свет вокруг. */
 const ORBS: Record<OrbKind, { core: THREE.Color; shell: THREE.Color; light: THREE.Color }> = {
-  fire: { core: new THREE.Color(3.4, 0.5, 1.3), shell: new THREE.Color(1.6, 0.2, 0.7), light: new THREE.Color(1, 0.3, 0.55) },
-  mana: { core: new THREE.Color(0.5, 1.5, 4.2), shell: new THREE.Color(0.15, 0.6, 2), light: new THREE.Color(0.3, 0.55, 1) },
-  regen: { core: new THREE.Color(0.4, 3, 1.5), shell: new THREE.Color(0.1, 1.3, 0.6), light: new THREE.Color(0.25, 1, 0.55) },
+  fire: { core: new THREE.Color(2, 0.12, 0.6), shell: new THREE.Color(1.6, 0.2, 0.7), light: new THREE.Color(1, 0.3, 0.55) },
+  mana: { core: new THREE.Color(0.12, 0.6, 2.4), shell: new THREE.Color(0.15, 0.6, 2), light: new THREE.Color(0.3, 0.55, 1) },
+  regen: { core: new THREE.Color(2, 1.1, 0.06), shell: new THREE.Color(1.5, 0.9, 0.08), light: new THREE.Color(1, 0.75, 0.25) },
+  life: { core: new THREE.Color(0.25, 2.4, 0.25), shell: new THREE.Color(0.02, 0.5, 0.04), light: new THREE.Color(0.25, 1, 0.3) },
 }
 const MANA = new THREE.Color(0.5, 1.6, 4.5)
 const DEEP = new THREE.Color(0.02, 0.06, 0.5)
@@ -36,12 +37,16 @@ const SPARK = new THREE.Color(4, 2.6, 1.1)
 const PLASMA = new THREE.Color(3.6, 0.5, 2.8)
 const PLASMA_DARK = new THREE.Color(0.3, 0.02, 0.35)
 const HELL = new THREE.Color(4, 0.7, 0.08)
+const SOIL = new THREE.Color(0.13, 0.075, 0.035)
+const TURF = new THREE.Color(0.07, 0.13, 0.03)
+const WATER = new THREE.Color(0.35, 0.6, 0.62)
 const SLIME = new THREE.Color(0.22, 0.6, 0.04)
 const STEAM = new THREE.Color(0.32, 0.36, 0.4)
 const METAL = new THREE.Color(0.25, 0.3, 0.38)
 const ACID_LIGHT = new THREE.Color(0.5, 1, 0.15)
 const HELL_LIGHT = new THREE.Color(1, 0.36, 0.12)
-export const SHOT_LIGHT: Record<Shot, THREE.Color> = { acid: ACID_LIGHT, fire: HELL_LIGHT, plasma: new THREE.Color(1, 0.25, 0.8) }
+export const SHOT_LIGHT: Record<Shot, THREE.Color> = { acid: ACID_LIGHT, fire: HELL_LIGHT, plasma: new THREE.Color(1, 0.25, 0.8), arrow: new THREE.Color(0.55, 1, 0.25) }
+const BANE = new THREE.Color(1.2, 2.6, 0.4), BANE_DARK = new THREE.Color(0.1, 0.4, 0.04)
 const BLOOD = new THREE.Color(0.32, 0.01, 0.01)
 export const BOLT_LIGHT = new THREE.Color(0.55, 0.72, 1)
 export const FIRE_LIGHT = new THREE.Color(1, 0.48, 0.16)
@@ -296,12 +301,14 @@ export class Effects {
   /** След вражеского снаряда. */
   shotTrail(shot: Shot, x: number, y: number, z: number) {
     if (shot === 'acid') { this.acidTrail(x, y, z); return }
+    if (shot === 'arrow') { this.emit({ x, y, z, max: 0.22, size: 0.07, from: BANE, to: BANE_DARK }); return }
     const r = () => (Math.random() - 0.5) * 0.25, fire = shot === 'fire'
     this.emit({ x: x + r(), y: y + r(), z: z + r(), vx: r(), vy: fire ? 0.8 : 0, vz: r(), max: fire ? 0.35 : 0.16, size: fire ? 0.16 : 0.1, from: fire ? HELL : PLASMA, to: fire ? EMBER : PLASMA_DARK })
   }
 
   shotHit(shot: Shot, x: number, y: number, z: number) {
     if (shot === 'acid') { this.acid(x, y, z); return }
+    if (shot === 'arrow') { this.sparks(x, y, z, 8, BANE, 4, BANE_DARK); return }
     const fire = shot === 'fire'
     this.flashes.push({ x, z, t: 0, power: fire ? 0.35 : 0.2, color: SHOT_LIGHT[shot] })
     this.sparks(x, y, z, fire ? 22 : 9, fire ? HELL : PLASMA, fire ? 6 : 4.5, fire ? EMBER : PLASMA_DARK)
@@ -320,6 +327,22 @@ export class Effects {
     for (let i = 0; i < 26; i++) {
       const a = Math.random() * 6.3, r = Math.random() * 0.7
       this.emit({ x: x + Math.cos(a) * r, y: 0.1, z: z + Math.sin(a) * r, vy: 2 + Math.random() * 5, max: 0.35 + Math.random() * 0.4, size: 0.14 + Math.random() * 0.2, drag: 1, from: i % 3 ? HELL : HOT, to: EMBER })
+    }
+  }
+
+  /** Комья земли: из-под ног вырывается зверь. */
+  erupt(x: number, z: number) {
+    for (let i = 0; i < 20; i++) {
+      const a = Math.random() * 6.3, v = 1 + Math.random() * 3.5, from = i % 4 ? SOIL : TURF
+      this.emit({ x: x + Math.cos(a) * 0.3, y: 0.1, z: z + Math.sin(a) * 0.3, vx: Math.cos(a) * v, vy: 3 + Math.random() * 6, vz: Math.sin(a) * v, max: 0.6 + Math.random() * 0.5, size: 0.09 + Math.random() * 0.17, drag: 1, gravity: 16, from, to: from })
+    }
+  }
+
+  /** Брызги из-под ног в луже. */
+  splash(x: number, z: number) {
+    for (let i = 0; i < 5; i++) {
+      const a = Math.random() * 6.3, v = 0.8 + Math.random() * 1.8
+      this.emit({ x, y: 0.1, z, vx: Math.cos(a) * v, vy: 1.5 + Math.random() * 2.2, vz: Math.sin(a) * v, max: 0.3 + Math.random() * 0.2, size: 0.04 + Math.random() * 0.05, gravity: 13, from: WATER, to: WATER })
     }
   }
 
@@ -419,7 +442,8 @@ export class Effects {
 
   absorb(x: number, z: number, kind: OrbKind = 'fire') {
     const { core, light } = ORBS[kind]
-    this.flashes.push({ x, z, t: 0, power: 1.2, color: light })
+    // После мини-босса сферы съедаются разом: вспышки не должны сложиться в слепящую.
+    this.flashes.push({ x, z, t: 0, power: 0.5 / (1 + this.flashes.length), color: light })
     for (let i = 0; i < 40; i++) {
       const a = (i / 40) * Math.PI * 2
       this.emit({ x: x + Math.cos(a) * 0.9, y: 0.1 + Math.random() * 0.5, z: z + Math.sin(a) * 0.9, vx: -Math.cos(a) * 1.2, vy: 2.5 + Math.random() * 3, vz: -Math.sin(a) * 1.2, max: 0.5 + Math.random() * 0.4, size: 0.09 + Math.random() * 0.08, from: core, to: kind === 'fire' ? EMBER : DEEP })
@@ -502,9 +526,20 @@ const PLASMA_BALL = [
   { geo: new THREE.IcosahedronGeometry(0.13).scale(1, 1, 2.2), mat: ballMat(new THREE.Color(4.5, 1.8, 4), 1) },
   { geo: new THREE.IcosahedronGeometry(0.24).scale(1, 1, 2), mat: ballMat(new THREE.Color(1.8, 0.15, 1.4), 0.5) },
 ]
+/** Стрела горгоны: древко, ядовитый наконечник и оперение; летит вдоль +Z. */
+const ARROW = (() => {
+  const wood = ballMat(new THREE.Color(0.85, 0.7, 0.42), 1), tip = ballMat(new THREE.Color(1.6, 3.2, 0.5), 1), plume = ballMat(new THREE.Color(0.2, 0.75, 0.3), 1)
+  plume.side = THREE.DoubleSide
+  return [
+    { geo: new THREE.CylinderGeometry(0.035, 0.035, 1.3, 5).rotateX(Math.PI / 2).translate(0, 0, -0.35), mat: wood },
+    { geo: new THREE.ConeGeometry(0.11, 0.38, 4).rotateX(Math.PI / 2).translate(0, 0, 0.45), mat: tip },
+    { geo: new THREE.PlaneGeometry(0.34, 0.36).rotateX(Math.PI / 2).translate(0, 0, -0.85), mat: plume },
+    { geo: new THREE.PlaneGeometry(0.34, 0.36).rotateX(Math.PI / 2).rotateZ(Math.PI / 2).translate(0, 0, -0.85), mat: plume },
+  ]
+})()
 export function makeShotMesh(shot: Shot): THREE.Object3D {
   const g = new THREE.Group()
-  ;({ acid: ACID_BALL, fire: HELL_BALL, plasma: PLASMA_BALL })[shot].forEach(({ geo, mat }, i) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = i; g.add(m) })
+  ;({ acid: ACID_BALL, fire: HELL_BALL, plasma: PLASMA_BALL, arrow: ARROW })[shot].forEach(({ geo, mat }, i) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = i; g.add(m) })
   return g
 }
 
@@ -539,9 +574,15 @@ export function makeMeteorMesh(radius: number) {
 const orbMat = (color: THREE.Color, opacity = 1) => withVision(new THREE.MeshBasicMaterial({ color, transparent: opacity < 1, opacity, depthWrite: opacity === 1 }), 'actor')
 const ORB_CORE = new THREE.IcosahedronGeometry(0.24, 1), ORB_SHELL = new THREE.IcosahedronGeometry(0.42)
 const orbMats = ({ core, shell }: { core: THREE.Color; shell: THREE.Color }) => [orbMat(core), orbMat(shell, 0.4)]
-const ORB_MATS: Record<OrbKind, THREE.Material[]> = { fire: orbMats(ORBS.fire), mana: orbMats(ORBS.mana), regen: orbMats(ORBS.regen) }
+const ORB_MATS: Record<OrbKind, THREE.Material[]> = { fire: orbMats(ORBS.fire), mana: orbMats(ORBS.mana), regen: orbMats(ORBS.regen), life: orbMats(ORBS.life) }
+/** Крест внутри сферы здоровья: её не спутать с обычными. */
+const CROSS = [new THREE.BoxGeometry(0.62, 0.2, 0.2), new THREE.BoxGeometry(0.2, 0.62, 0.2), new THREE.BoxGeometry(0.2, 0.2, 0.62)]
 export function makeOrbMesh(kind: OrbKind): THREE.Object3D {
   const g = new THREE.Group(), [core, shell] = ORB_MATS[kind]
-  g.add(new THREE.Mesh(ORB_CORE, core), new THREE.Mesh(ORB_SHELL, shell))
+  if (kind === 'life') {
+    const outer = new THREE.Mesh(ORB_SHELL, shell)
+    outer.scale.setScalar(1.5)
+    g.add(...CROSS.map((geo) => new THREE.Mesh(geo, core)), outer)
+  } else g.add(new THREE.Mesh(ORB_CORE, core), new THREE.Mesh(ORB_SHELL, shell))
   return g
 }

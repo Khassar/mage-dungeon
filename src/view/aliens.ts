@@ -131,13 +131,15 @@ const xenoRig = new Rig((() => {
 })())
 
 export class Xeno extends Creature {
-  constructor() { super(xenoRig) }
+  private pace: number
+  /** pace — насколько быстро он перебирает лапами: крупный движется тяжелее. */
+  constructor(pace = 1) { super(xenoRig); this.pace = pace }
 
   protected pose(p: Pose, m: Motion) {
     const { time, moving, fall, jerk } = this, still = 1 - moving
     const back = m.name === 'attack' ? between(m.t, 0, 0.3) * (1 - between(m.t, 0.3, 0.45)) : 0
     const bite = m.name === 'attack' ? between(m.t, 0.3, 0.45) * (1 - between(m.t, 0.6, 1)) : 0
-    const crouch = m.name === 'crouch' ? 1 : 0, leap = m.name === 'leap' ? 1 : 0, gait = time * 15
+    const crouch = m.name === 'crouch' ? 1 : 0, leap = m.name === 'leap' ? 1 : 0, gait = time * 15 * this.pace
     // Голова рывком меняет наклон и время от времени мелко дрожит.
     const beat = Math.floor(time * 1.1), tilt = Math.sin(beat * 12.9) * 0.55 * still * (1 - crouch), shiver = Math.sin(time * 1.9) > 0.8 ? Math.sin(time * 60) * 0.1 : 0
     p.y = Math.sin(time * 2.4) * 0.03 * still - 0.5 * crouch - 0.1 * back + Math.abs(Math.sin(gait)) * 0.14 * moving - 0.82 * fall

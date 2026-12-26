@@ -87,8 +87,9 @@ export class Minimap {
     g.stroke(shape(this.frontier))
     g.setLineDash([])
 
+    const known = (o: { x: number; z: number }) => world.explored[Math.floor(o.z / CELL) * level.grid.w + Math.floor(o.x / CELL)] === 1
     const mark = (o: { x: number; z: number }, size: number, color: string, hollow = false) => {
-      if (!world.explored[Math.floor(o.z / CELL) * level.grid.w + Math.floor(o.x / CELL)]) return
+      if (!known(o)) return
       const { x, y } = view.transformPoint({ x: o.x / CELL, y: o.z / CELL }), r = size * (large ? 1.6 : 1)
       g.beginPath()
       g.moveTo(x, y - r); g.lineTo(x + r * 0.8, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.8, y)
@@ -100,7 +101,30 @@ export class Minimap {
     for (const o of world.orbs) mark(o, 2.6, '#ff7ab0')
     for (const o of world.obelisks) mark(o, 5, o.used ? '#8a7aa0' : '#c58cff', o.used)
     for (const o of world.sources) mark(o, 6, '#ff4a2a', o.state !== 'active')
-    if (world.portal) mark(world.portal, 6, '#7fc4ff')
+    for (const o of [world.portal, world.gate]) if (o) mark(o, 6, '#7fc4ff')
+
+    // Указатели по краю карты: в какой стороне обелиски и источники, которых на ней пока не видно. Чем ближе, тем крупнее.
+    const edge = large ? { l: 26, t: 26, r: w - 26, b: h - 100 } : { l: 11, t: 11, r: w - 11, b: h - 11 }
+    const point = (o: { x: number; z: number }, color: string) => {
+      const at = view.transformPoint({ x: o.x / CELL, y: o.z / CELL })
+      if (known(o) && at.x > edge.l && at.x < edge.r && at.y > edge.t && at.y < edge.b) return
+      const dx = at.x - cx, dy = at.y - cy, far = Math.hypot(dx, dy) || 1, ux = dx / far, uy = dy / far
+      const t = Math.min(ux > 0 ? (edge.r - cx) / ux : ux < 0 ? (edge.l - cx) / ux : 1e9, uy > 0 ? (edge.b - cy) / uy : uy < 0 ? (edge.t - cy) / uy : 1e9)
+      const x = cx + ux * t, y = cy + uy * t, r = (large ? 15 : 9) * (1.25 - 0.5 * Math.min(1, Math.hypot(o.x - p.x, o.z - p.z) / 120))
+      g.beginPath()
+      g.moveTo(x + ux * r, y + uy * r)
+      g.lineTo(x - ux * r - uy * r * 0.7, y - uy * r + ux * r * 0.7)
+      g.lineTo(x - ux * r * 0.45, y - uy * r * 0.45)
+      g.lineTo(x - ux * r + uy * r * 0.7, y - uy * r - ux * r * 0.7)
+      g.closePath()
+      g.fillStyle = color
+      g.strokeStyle = '#000'
+      g.lineWidth = 1.5
+      g.stroke()
+      g.fill()
+    }
+    for (const o of world.obelisks) if (!o.used) point(o, '#c58cff')
+    for (const o of world.sources) point(o, '#ff4a2a')
 
     // Стрелка героя показывает, куда он смотрит.
     const fx = Math.sin(p.rot), fz = Math.cos(p.rot), dx = (fx * c - fz * s) / k, dy = ((fx * s + fz * c) / k) * TILT, l = Math.hypot(dx, dy)

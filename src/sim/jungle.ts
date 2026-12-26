@@ -1,9 +1,9 @@
-import { crowd, rng } from './crowd.ts'
+import { crowd, post, reachable, rng } from './crowd.ts'
 import { CELL, Grid } from './grid.ts'
-import { CRYSTAL_RADIUS, OBELISK_RADIUS, blockCells, rewards, type Collider, type Level, type Prop } from './level.ts'
+import { CRYSTAL_RADIUS, GROW, OBELISK_RADIUS, blockCells, rewards, type Collider, type Level, type Prop } from './level.ts'
 
 /** Во сколько раз карта крупнее своего чертежа: координаты ниже даны в клетках чертежа. */
-const S = 1.9
+const S = 1.9 * GROW
 
 /** Поляны: центр и радиус в клетках. */
 const GLADES: [number, number, number][] = [
@@ -15,6 +15,8 @@ const TRAILS: [number, number, number][] = [
 ]
 /** Поляны, посреди которых стоят обелиски. */
 const SACRED = [5, 6]
+/** Поляна в центре карты: посреди неё портал. */
+const HEART = 4
 /** Деревья-великаны посреди полян: одна клетка, закрывают обзор. */
 const TREES: [number, number][] = [
   [17, 36], [14, 32], [30, 35], [32, 40], [41, 34], [44, 30], [26, 22], [32, 23], [27, 28], [31, 27],
@@ -69,17 +71,41 @@ export function buildJungle(): Level {
     }
   }
   for (const c of crystals) colliders.push({ ...c, r: CRYSTAL_RADIUS })
+  const gate = { x: glades[HEART][0] * CELL, z: glades[HEART][1] * CELL }
+
+  // Лужи: каждая — несколько пересекающихся кругов. По две на поляну и ещё на некоторых тропах.
+  const wet = rng(31), puddles: Level['puddles'] = [], middles: Level['puddles'] = []
+  const pour = (x: number, z: number, r: number) => {
+    const clash = [...crystals, ...obelisks].some((o) => Math.hypot(o.x - x, o.z - z) < r + 3) || Math.hypot(gate.x - x, gate.z - z) < r + 5
+      || middles.some((o) => Math.hypot(o.x - x, o.z - z) < (o.r + r) * 1.3 + 3) || grid.isSolid(Math.floor(x / CELL), Math.floor(z / CELL))
+    if (clash) return false
+    middles.push({ x, z, r })
+    const turn = wet() * 6.3
+    puddles.push({ x, z, r }, ...[0, 2.3, 4.1].map((a) => ({ x: x + Math.sin(turn + a) * r * 0.75, z: z + Math.cos(turn + a) * r * 0.75, r: r * (0.5 + wet() * 0.3) })))
+    return true
+  }
+  for (const [x, z, r] of glades.slice(1)) for (let put = 0, i = 0; put < 2 && i < 60; i++) {
+    const a = wet() * 6.3, d = Math.sqrt(wet()) * r * 0.75
+    if (pour((x + Math.sin(a) * d) * CELL, (z + Math.cos(a) * d) * CELL, 2.8 + wet() * 1.8)) put++
+  }
+  TRAILS.forEach(([a, b], i) => { if (i % 2) pour((glades[a][0] + glades[b][0]) / 2 * CELL, (glades[a][1] + glades[b][1]) / 2 * CELL, 2.4 + wet()) })
+
   const blocked = blockCells(grid, colliders), spawn = { x: glades[0][0] * CELL, z: glades[0][1] * CELL }
+
+  const enemies: Level['enemies'] = crowd(grid, blocked, spawn, glades.slice(1).map(([x, z, r]) => ({ x, z, rx: r - 1.5, rz: r - 1.5, packs: 2 })), { small: 'snake', big: 'reptile', size: 29, leaders: 3 }, rand)
+  // Горгона лежит у самого портала.
+  post(grid, reachable(grid, blocked, spawn), enemies, { x: gate.x, z: gate.z - 7 }, 'gorgon')
 
   return {
     id: 'jungle', name: 'Джунгли', cleared: 'Джунгли зачищены', next: 'ship',
     reward: rewards.scale_cloak,
     grid,
     rooms: glades.map(([x, z, r], i) => ({ name: `Поляна ${i + 1}`, x: x - r, z: z - r, w: r * 2, h: r * 2, tint: 0xffffff })),
-    props, torches: [], vents: [], springs: [], pools: [],
+    props, torches: [], vents: [], springs: [], pools: [], gate, puddles,
+    ambushes: glades.slice(1).map(([x, z, r]) => ({ x: x * CELL, z: z * CELL, r: r * CELL - 4 })),
     lamps: glades.map(([x, z, r]) => ({ x: x * CELL, z: z * CELL, radius: r * CELL * 1.9, intensity: 1.15, color: 0xffe2a0 })),
     crystals, obelisks, colliders, blocked, spawn,
-    enemies: crowd(grid, blocked, spawn, glades.slice(1).map(([x, z, r]) => ({ x, z, rx: r - 1.5, rz: r - 1.5, packs: 2 })), { small: 'snake', big: 'reptile', size: 25, leaders: 2.5 }, rand),
+    enemies,
     chests: [],
   }
 }

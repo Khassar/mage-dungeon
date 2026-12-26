@@ -51,7 +51,8 @@ export class Controls {
     addEventListener('pointerup', (e) => this.buttons(e))
     canvas.addEventListener('wheel', (e) => {
       e.preventDefault()
-      this.zoom = THREE.MathUtils.clamp(this.zoom * Math.exp(e.deltaY * 0.001), 0.65, 1.35)
+      // С зажатым Shift браузер крутит колесо вбок.
+      this.zoom = THREE.MathUtils.clamp(this.zoom * Math.exp((e.deltaY || e.deltaX) * 0.001), 0.65, 1.35)
     }, { passive: false })
   }
 
@@ -82,7 +83,7 @@ export class Controls {
     }
     const act = (code: string) => this.keys.has(code) || this.tapped.has(code)
     // Щит и телепорт — только по нажатию: удерживая клавишу, всю ману не сожжёшь.
-    const input = { moveX, moveZ, aimX: p.x, aimZ: p.z, fire: this.left || act('Fire'), flame: act('KeyQ'), meteor: act('KeyE'), lightning: act('KeyF'), shield: this.tapped.has('Space'), teleport: this.tapped.has('KeyT') }
+    const input = { moveX, moveZ, aimX: p.x, aimZ: p.z, fire: this.left || act('Fire'), flame: act('KeyQ'), meteor: act('KeyE'), lightning: act('KeyF'), shield: this.tapped.has('Space'), teleport: this.tapped.has('ShiftLeft') || this.tapped.has('ShiftRight') }
     this.tapped.clear()
     return input
   }

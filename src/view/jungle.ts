@@ -164,6 +164,32 @@ export function buildJungleView(level: Level): THREE.Group {
   floor.receiveShadow = true
   group.add(floor)
 
+  // Лужи: илистый берег, тёмная вода, кувшинки и камыш.
+  const swamp: Part[] = [], round = (r: number) => new THREE.CircleGeometry(r, 18).rotateX(-Math.PI / 2), pad = new THREE.CircleGeometry(1, 8, 0.4, 5.6).rotateX(-Math.PI / 2)
+  const reed = new THREE.ConeGeometry(0.035, 1, 4).translate(0, 0.5, 0), head = new THREE.CylinderGeometry(0.06, 0.06, 0.26, 5), blossom = new THREE.OctahedronGeometry(0.1)
+  for (const [i, o] of level.puddles.entries()) {
+    swamp.push({ geo: round(o.r + 0.55), color: 0x3a2c1c, at: [o.x, 0.02, o.z] }, { geo: round(o.r), color: 0x24474a, at: [o.x, 0.04, o.z], glow: 0.12 }, { geo: round(o.r * 0.72), color: 0x17343c, at: [o.x, 0.05, o.z], glow: 0.12 })
+    const shore = (a: number, k: number) => ({ x: o.x + Math.sin(a) * o.r * k, z: o.z + Math.cos(a) * o.r * k })
+    // Блики и кувшинки на воде.
+    for (let j = 0; j < 3; j++) { const q = shore(rand() * 6.3, Math.sqrt(rand()) * 0.8); swamp.push({ geo: round(1), color: 0x5f9496, at: [q.x, 0.055, q.z], rot: [0, 0.7, 0], scale: [0.35 + rand() * 0.4, 1, 0.035], glow: 0.3 }) }
+    for (let j = 0; j < 2; j++) {
+      const q = shore(rand() * 6.3, 0.3 + rand() * 0.55), s = 0.22 + rand() * 0.2
+      swamp.push({ geo: pad, color: 0x4d8a35, at: [q.x, 0.07, q.z], rot: [0, rand() * 6.3, 0], scale: [s, 1, s] })
+      if (rand() < 0.35) swamp.push({ geo: blossom, color: 0xf0c4dc, at: [q.x, 0.14, q.z] })
+    }
+    for (let j = 0; j < 7; j++) {
+      const q = shore(rand() * 6.3, 0.98 + rand() * 0.14), h = 0.8 + rand() * 0.7
+      // Берег одного круга может оказаться посреди соседнего: там камыш не нужен.
+      if (level.puddles.some((w, k) => k !== i && Math.hypot(w.x - q.x, w.z - q.z) < w.r)) continue
+      swamp.push({ geo: reed, color: 0x6f8a3a, at: [q.x, 0, q.z], rot: [(rand() - 0.5) * 0.3, 0, (rand() - 0.5) * 0.3], scale: [1, h, 1] }, { geo: head, color: 0x5a3a1e, at: [q.x, h * 0.85, q.z] })
+    }
+  }
+  if (swamp.length) {
+    const water = new THREE.Mesh(sculpt(swamp), withVision(tinted(), 'world'))
+    water.receiveShadow = true
+    group.add(water)
+  }
+
   const models: Record<string, THREE.BufferGeometry> = { rock: makeRock(), log: makeLog() }
   const mat = withVision(tinted(), 'world')
   for (const o of level.props) {

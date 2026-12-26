@@ -2,8 +2,8 @@
 import { mkdirSync } from 'node:fs'
 import { chromium } from 'playwright'
 
-// Каждая сцена выполняется внутри страницы; G — window.game. Комната входа: центр (24, 111), свободно примерно ±12.
-const X = 24, Z = 111
+// Каждая сцена выполняется внутри страницы; G — window.game. Комната входа: центр (26, 122), свободно примерно ±12.
+const X = 26.3, Z = 121.6
 /** Код, общий для всех сцен: расставить врагов вокруг героя, нажать клавишу. */
 const HELP = `
   const key = (code) => dispatchEvent(new KeyboardEvent('keydown', { code }))
@@ -78,6 +78,25 @@ const SCENES = {
   hellpure: `G.start('hell'); const w = G.world, s = w.level.springs[2]; stand(s.x - 4, s.z + 4); w.enemies = w.enemies.filter((e) => e.kind === 'source'); G.view.setWorld(w); w.stepObelisks = () => {}; w.kill(w.enemies[2], 0, 0, 0); G.run(1.6, 30)`,
   hellwin: `G.start('hell'); G.world.enemies.forEach((e) => { e.state = 'dead' }); G.run(1, 10)`,
   hellassault: `G.start('hell'); const w = G.world, e = w.enemies[60], g = w.level.grid; let a = 0; while (a < 6.3 && !g.lineOfSight(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13, e.x, e.z)) a += 0.26; stand(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13); w.alertNear(e); e.state = 'chase'; G.run(1.7, 30)`,
+  gate: `G.world.enemies.length = 1; const g = G.world.gate; stand(g.x - 3, g.z + 4); G.run(1.2, 20)`,
+  jungleambush: `G.start('jungle'); const w = G.world, a = w.level.ambushes[1]; stand(a.x + a.r * 0.8, a.z); G.run(0.95, 40)`,
+  junglepuddle: `G.start('jungle'); const w = G.world, o = w.level.puddles[8]; w.enemies.length = 1; w.level.ambushes = []; stand(o.x + 1, o.z + 1, { hp: 100 }); G.run(0.8, 10)`,
+  junglegate: `G.start('jungle'); const w = G.world, g = w.gate; w.enemies.length = 1; w.level.ambushes = []; stand(g.x - 4, g.z + 4); G.run(0.8, 10)`,
+  shipgate: `G.start('ship'); const w = G.world, g = w.gate; w.enemies.length = 1; stand(g.x - 3, g.z + 3); G.run(0.8, 10)`,
+  pointers: `G.start('hell'); G.world.enemies = G.world.enemies.filter((e) => e.kind === 'source'); G.view.setWorld(G.world); G.run(0.5, 5)`,
+  pointersbig: `G.start('hell'); G.world.enemies = G.world.enemies.filter((e) => e.kind === 'source'); G.view.setWorld(G.world); key('Tab'); G.run(0.5, 5)`,
+  // Сферы лежат на полу; затем надписи над только что подобранными.
+  orbs: `G.world.enemies.length = 1; const p = G.world.player; ['fire', 'mana', 'regen', 'life'].forEach((kind, i) => G.world.orbs.push({ id: 9000 + i, kind, x: p.x - 4 + i * 2.6, z: p.z - 6, t: 0 })); G.run(1, 6)`,
+  notes: `G.world.enemies.length = 1; const p = G.world.player; ['fire', 'mana', 'regen', 'life'].forEach((kind, i) => G.world.orbs.push({ id: 9000 + i, kind, x: p.x + 0.2 * i, z: p.z, t: 1 })); G.run(0.1, 2); document.getAnimations().forEach((a) => { a.pause(); a.currentTime = 600 }); G.run(0.3, 4)`,
+  bossloot: `G.start('jungle'); const w = G.world; w.level.ambushes = []; const e = w.enemies.find((q) => q.kind === 'gorgon'); stand(e.x - 7, e.z + 3); w.enemies = [e, w.enemies[0]]; G.view.setWorld(w); G.run(0.2, 4); w.kill(e, 0, 0, 0); G.run(1.4, 20)`,
+  // Портал и его стража; g — портал.
+  goblins: `const g = G.world.gate; stand(g.x + 1, g.z + 11); G.run(0.5, 10)`,
+  gorgon: `G.start('jungle'); const w = G.world; w.level.ambushes = []; const e = w.enemies.find((q) => q.kind === 'gorgon'); stand(e.x + 1, e.z + 8); w.enemies = [e]; e.state = 'chase'; G.view.setWorld(w); G.run(0.4, 24)`,
+  gorgonshot: `G.start('jungle'); const w = G.world; w.level.ambushes = []; const e = w.enemies.find((q) => q.kind === 'gorgon'); stand(e.x - 7, e.z + 9); w.enemies = [e, ...w.enemies.filter((q) => q.kind === 'snake').slice(0, 3).map((q, i) => Object.assign(q, { x: e.x + 4 + i, z: e.z + 2, state: 'chase' }))]; e.state = 'chase'; G.view.setWorld(w); for (let i = 0; i < 200 && w.spits.length < 3; i++) G.run(1 / 60); G.run(0.25, 8)`,
+  brutes: `G.start('ship'); const w = G.world, g = w.gate; w.enemies = w.enemies.filter((q) => q.kind === 'brute' || (q.kind === 'xeno' && q.vent < 0)); stand(g.x, g.z + 4); w.enemies.filter((q) => q.kind === 'xeno').slice(0, 1).forEach((q) => Object.assign(q, { x: g.x - 5, z: g.z - 1, state: 'chase' })); w.step = () => {}; G.view.setWorld(w); G.run(0.8, 10)`,
+  bruteleap: `G.start('ship'); const w = G.world, g = w.gate; w.enemies = w.enemies.filter((q) => q.kind === 'brute'); stand(g.x - 1, g.z + 6); G.view.setWorld(w); for (let i = 0; i < 300 && !w.enemies.some((e) => e.state === 'leap'); i++) G.run(1 / 60); G.run(0.12, 4)`,
+  hellgate: `G.start('hell'); const w = G.world, g = w.gate; w.enemies = w.enemies.filter((e) => e.kind !== 'knight' && e.kind !== 'imp'); G.view.setWorld(w); stand(g.x - 4, g.z + 5); G.run(0.5, 10)`,
+  hellbrood: `G.start('hell'); const s = G.world.level.springs[0]; stand(s.x - 6, s.z + 7); G.world.player.armor = 1; for (let i = 0; i < 9; i++) { G.run(0.6, 10); G.world.player.hp = 100 }`,
   swarm: `G.start('jungle'); foes([...ring('snake', 26, 7), ...ring('reptile', 5, 6)]); G.run(0.5, 24); G.world.castMeteor({ aimX: G.world.player.x + 5, aimZ: G.world.player.z }); G.run(1.2, 30)`,
 }
 const names = process.argv.slice(2)

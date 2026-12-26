@@ -210,6 +210,19 @@ export class PortalView {
   }
 }
 
+/** Каменный круг с рунами на полу под порталом посреди карты. */
+export function makeDais(): THREE.Object3D {
+  const parts: Part[] = [{ geo: new THREE.CylinderGeometry(2.3, 2.45, 0.08, 12), color: 0x3d414e, at: [0, 0.04, 0] }], slab = new THREE.BoxGeometry(1, 1, 1)
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a)
+    parts.push({ geo: slab, color: i % 2 ? 0x6b7184 : 0x596074, at: [s * 2.3, 0.08, c * 2.3], rot: [0, a, 0], scale: [1.02, 0.16, 0.62] },
+      { geo: slab, color: 0x4f9dff, at: [s * 2.3, 0.165, c * 2.3], rot: [0, a + (i % 3) * 0.5, 0], scale: [0.42, 0.02, 0.09], glow: 1.4 })
+  }
+  const mesh = new THREE.Mesh(sculpt(parts), withVision(tinted(), 'world'))
+  mesh.receiveShadow = true
+  return mesh
+}
+
 /** Надевает на мага вещь, полученную за зачистку. */
 export function wear(root: THREE.Object3D, item: Reward) {
   const chest = root.getObjectByName('chest')

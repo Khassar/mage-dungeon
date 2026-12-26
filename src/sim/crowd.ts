@@ -1,5 +1,5 @@
 import { CELL, type Grid } from './grid.ts'
-import type { EnemyKind } from './level.ts'
+import { BOSSES, type EnemyKind, type Level } from './level.ts'
 
 /** Повторяемые случайные числа 0…1: карта всегда получается одинаковой. */
 export function rng(seed: number): () => number {
@@ -26,6 +26,30 @@ export function reachable(grid: Grid, blocked: Uint8Array, spawn: { x: number; z
   open[from] = 1
   for (const c of queue) for (const n of [c - 1, c + 1, c - grid.w, c + grid.w]) if (!open[n] && !blocked[n]) { open[n] = 1; queue.push(n) }
   return open
+}
+
+/** Ставит босса как можно ближе к точке at, где вокруг него свободно; мелочь под ним убирает. */
+export function post(grid: Grid, open: Uint8Array, enemies: Level['enemies'], at: { x: number; z: number }, kind: EnemyKind) {
+  const wide = (q: number) => [-1, 0, 1].every((i) => [-1, 0, 1].every((j) => open[q + i + j * grid.w]))
+  let best: { x: number; z: number } | null = null, far = 20
+  for (let cz = 1; cz < grid.h - 1; cz++) for (let cx = 1; cx < grid.w - 1; cx++) {
+    const x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL, d = Math.hypot(x - at.x, z - at.z)
+    if (d < far && wide(cz * grid.w + cx) && enemies.every((e) => !BOSSES.includes(e.kind) || Math.hypot(e.x - x, e.z - z) > 5)) { best = { x, z }; far = d }
+  }
+  if (!best) throw new Error('Боссу негде встать')
+  for (let i = enemies.length - 1; i >= 0; i--) if (Math.hypot(enemies[i].x - best.x, enemies[i].z - best.z) < 2.4) enemies.splice(i, 1)
+  enemies.push({ ...best, kind })
+}
+
+/** Стража: count врагов кольцами вокруг точки at, начиная с расстояния from. Мелочь, стоявшая на этом месте, уступает его. */
+export function guard(open: Uint8Array, grid: Grid, enemies: Level['enemies'], at: { x: number; z: number }, kind: EnemyKind, count: number, from: number) {
+  for (let i = 0, put = 0; put < count && i < 400; i++) {
+    const r = from + i * 0.12, a = i * 2.4, x = at.x + Math.cos(a) * r, z = at.z + Math.sin(a) * r
+    if (!open[Math.floor(z / CELL) * grid.w + Math.floor(x / CELL)] || enemies.some((e) => e.kind === kind && Math.hypot(e.x - x, e.z - z) < 1.7)) continue
+    for (let j = enemies.length - 1; j >= 0; j--) if (Math.hypot(enemies[j].x - x, enemies[j].z - z) < 1.3) enemies.splice(j, 1)
+    enemies.push({ x, z, kind })
+    put++
+  }
 }
 
 /** Расставляет врагов стаями: крупные в середине, мелкие вокруг. */
