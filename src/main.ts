@@ -64,6 +64,7 @@ async function main() {
   controls.onToggleView = () => { view.toggleYaw(); hud.toast(view.yaw ? 'Ракурс: по диагонали' : 'Ракурс: прямо') }
   controls.onMute = () => { sfx.toggleMute(); hud.toast(sfx.muted ? 'Звук выключен' : 'Звук включён') }
   // Цифры переносят прямо на уровень; собранные сферы и вещи остаются у героя.
+  controls.onMap = () => { if (!hud.choosing) hud.map.toggle() }
   controls.onEscape = () => hud.pickNumber(0)
   controls.onDigit = (n) => {
     // У обелиска цифры выбирают карточку, а не уровень.
@@ -168,7 +169,7 @@ async function main() {
     while (acc >= STEP) { advance(STEP); acc -= STEP }
     hurt *= Math.exp(-dt * 3)
     view.render(dt, acc / STEP, controls.pointer, controls.zoom)
-    hud.update(world, hurt)
+    hud.update(world, hurt, view.heading)
   }
 
   addEventListener('resize', () => { if (hud.choosing) view.render(0, 1, controls.pointer, controls.zoom) })
@@ -179,14 +180,14 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        view, sfx, start, get world() { return world },
+        view, sfx, hud, start, get world() { return world },
         run(seconds: number, frames = 1) {
           const n = Math.round(seconds / STEP)
           for (let f = 0, i = 0; f < frames; f++) {
             for (; i < Math.round((n * (f + 1)) / frames); i++) advance(STEP)
             view.render(seconds / frames, 1, controls.pointer, controls.zoom)
           }
-          hud.update(world, hurt)
+          hud.update(world, hurt, view.heading)
         },
       },
     })

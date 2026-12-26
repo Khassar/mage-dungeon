@@ -55,6 +55,13 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #power { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; color: #ff7ab0; text-shadow: 0 1px 4px #000; }
 #help { position: absolute; left: 24px; top: 20px; font-size: 13px; opacity: .75; text-shadow: 0 1px 4px #000; }
 #help b { color: #ffb45a; font-weight: normal; }
+#map { position: absolute; }
+#map.small { top: 76px; right: 24px; width: 216px; height: 176px; background: rgb(8 5 10 / .55); border: 2px solid #6b5337; border-radius: 6px; }
+/* Большая карта лежит поверх игры, но под полосками и умениями. */
+#map.large { inset: 0; z-index: -1; width: 100%; height: 100%; background: rgb(5 3 10 / .5); }
+#map.off { display: none; }
+/* Карточка награды занимает то же место. */
+#map.small:has(+ #card.on) { visibility: hidden; }
 #toast { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); font-size: 18px; color: #ffb45a; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity .4s; }
 #toast.on { opacity: 1; }
 #card { position: absolute; right: 24px; top: 60px; width: 320px; padding: 16px 20px; text-align: center; background: rgb(20 12 8 / .88); border: 2px solid #b08a4e; border-radius: 8px; opacity: 0; transform: translateY(-14px); transition: opacity .4s, transform .4s; }

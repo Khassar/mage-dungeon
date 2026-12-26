@@ -11,6 +11,7 @@ export class Controls {
   onMute = () => {}
   onDigit = (_n: number) => {}
   onEscape = () => {}
+  onMap = () => {}
   onNextSound = () => {}
   private keys = new Set<string>()
   /** Нажатое с прошлого шага: короткое касание не потеряется, даже если кадр был долгим. */
@@ -30,6 +31,7 @@ export class Controls {
       if (e.code === 'KeyM' && !e.repeat) this.onMute()
       if (e.code === 'KeyG' && !e.repeat) this.onNextSound()
       if (e.code === 'Escape' && !e.repeat) this.onEscape()
+      if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) this.onMap() }
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)
       if (digit && !e.repeat && !e.metaKey && !e.ctrlKey && !e.altKey) this.onDigit(+digit[1])
       if (!e.repeat && !e.metaKey && !e.ctrlKey) this.tapped.add(e.code)

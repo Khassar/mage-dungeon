@@ -1,3 +1,4 @@
+import { Minimap } from './minimap.ts'
 import type { Reward } from './sim/level.ts'
 import { MAX_LEVEL, SPELL_IDS, spellAt, type SpellId, type Spells } from './sim/spells.ts'
 import { TUNING, type OrbKind, type World } from './sim/world.ts'
@@ -39,6 +40,7 @@ export class Hud {
   private shownLevels = ''
   private shownOrbs = ''
   private openedAt = 0
+  readonly map = new Minimap($('map') as HTMLCanvasElement)
   private onPick: ((id: SpellId | null) => void) | null = null
 
   constructor() {
@@ -108,7 +110,8 @@ export class Hud {
 
   hideCard() { $('card').classList.remove('on') }
 
-  update(world: World, hurt: number) {
+  update(world: World, hurt: number, yaw: number) {
+    this.map.draw(world, yaw)
     const p = world.player, T = TUNING, S = world.spells
     const bar = (id: string, value: number, max: number) => {
       $(`${id}-fill`).style.transform = `scaleX(${value / max})`

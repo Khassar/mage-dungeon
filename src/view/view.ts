@@ -382,6 +382,9 @@ export class GameView {
     this.mage.mixer.update(dt)
   }
 
+  /** Поворот камеры прямо сейчас, с учётом плавного разворота. */
+  get heading() { return this.yawNow }
+
   toggleYaw() { this.yaw = this.yaw ? 0 : DIAGONAL }
 
   private updateCamera(dt: number, x: number, z: number, pointer: THREE.Vector2, zoom: number) {

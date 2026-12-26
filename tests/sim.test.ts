@@ -560,3 +560,25 @@ test('стычка с одной стаей не поднимает полкар
     assert.ok(awake.size > 3 && awake.size < 90, `${id}: проснулись ${awake.size}`)
   }
 })
+
+test('на карту попадает только то, что герой видел вблизи', () => {
+  const w = new World(1), { grid, rooms } = w.level
+  const cell = (x: number, z: number) => Math.floor(z / CELL) * grid.w + Math.floor(x / CELL)
+  const share = (name: string) => {
+    const r = rooms.find((q) => q.name === name)!
+    let n = 0, all = 0
+    for (let j = r.z; j < r.z + r.h; j++) for (let i = r.x; i < r.x + r.w; i++) if (!grid.isSolid(i, j)) { all++; n += w.explored[j * grid.w + i] }
+    return n / all
+  }
+  w.step(DT, still(w))
+  assert.ok(share('Вход') > 0.9, `вход ${share('Вход')}`)
+  for (const r of rooms.slice(1)) assert.ok(share(r.name) < 0.1, `${r.name}: ${share(r.name)}`)
+  for (const c of w.seen) assert.ok(!grid.isSolid(c % grid.w, Math.floor(c / grid.w)))
+  assert.equal(w.seen.length, w.explored.reduce((a, b) => a + b, 0))
+  // Побывали в архиве — он остаётся на карте и после ухода.
+  w.enemies.length = 1
+  place(w.player, 32, 28); run(w, 0.3, () => ({}))
+  place(w.player, w.level.spawn.x, w.level.spawn.z); run(w, 0.3, () => ({}))
+  assert.ok(share('Архив') > 0.4 && w.explored[cell(32, 28)])
+  assert.ok(share('Казарма') < 0.1)
+})

@@ -1,0 +1,105 @@
+import { CELL } from './sim/grid.ts'
+import type { World } from './sim/world.ts'
+
+type Mode = 'small' | 'large' | 'off'
+const NEXT: Record<Mode, Mode> = { small: 'large', large: 'off', off: 'small' }
+/** Наклон карты такой же, как у камеры: направления на карте и на экране совпадают. */
+const TILT = Math.sin((50 * Math.PI) / 180)
+
+/** Карта в духе Diablo: золотые линии стен там, где герой уже был. */
+export class Minimap {
+  mode: Mode = 'small'
+  private canvas: HTMLCanvasElement
+  private g: CanvasRenderingContext2D
+  private world: World | null = null
+  private drawn = 0
+  private floor = new Path2D()
+  private walls = new Path2D()
+  private frontier = new Path2D()
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.canvas = canvas
+    this.g = canvas.getContext('2d')!
+    canvas.className = this.mode
+  }
+
+  toggle() { this.mode = NEXT[this.mode]; this.canvas.className = this.mode }
+
+  /** Контуры в клетках: пол, стены вокруг него и граница, за которой герой ещё не был. */
+  private rebuild(world: World) {
+    this.world = world
+    this.drawn = world.seen.length
+    this.floor = new Path2D(); this.walls = new Path2D(); this.frontier = new Path2D()
+    const { grid } = world.level
+    for (const c of world.seen) {
+      const x = c % grid.w, z = Math.floor(c / grid.w)
+      // Небольшой нахлёст, чтобы между клетками не просвечивали щели.
+      this.floor.rect(x - 0.02, z - 0.02, 1.04, 1.04)
+      for (const [dx, dz] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
+        const path = grid.isSolid(x + dx, z + dz) ? this.walls : world.explored[c + dx + dz * grid.w] ? null : this.frontier
+        if (!path) continue
+        const ex = x + (dx > 0 ? 1 : 0), ez = z + (dz > 0 ? 1 : 0)
+        path.moveTo(ex, ez)
+        path.lineTo(ex + (dz ? 1 : 0), ez + (dx ? 1 : 0))
+      }
+    }
+  }
+
+  draw(world: World, yaw: number) {
+    if (this.mode === 'off') return
+    if (world !== this.world || world.seen.length !== this.drawn) this.rebuild(world)
+    const { canvas, g } = this, large = this.mode === 'large', dpr = Math.min(devicePixelRatio, 2)
+    const w = canvas.clientWidth, h = canvas.clientHeight
+    if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr) }
+    g.setTransform(dpr, 0, 0, dpr, 0, 0)
+    g.clearRect(0, 0, w, h)
+
+    // Герой всегда в центре, «вверх» на карте — это вверх на экране.
+    const k = large ? 11 : 5, c = Math.cos(yaw) * k, s = Math.sin(yaw) * k, { player: p, level } = world
+    const px = p.x / CELL, pz = p.z / CELL
+    const view = new DOMMatrix([c, s * TILT, -s, c * TILT, w / 2 - px * c + pz * s, h / 2 - (px * s + pz * c) * TILT])
+    const shape = (path: Path2D) => { const q = new Path2D(); q.addPath(path, view); return q }
+    g.fillStyle = large ? 'rgb(170 120 60 / .26)' : 'rgb(150 110 60 / .3)'
+    g.fill(shape(this.floor))
+    g.lineCap = 'round'
+    const walls = shape(this.walls)
+    // Тёмная обводка отделяет линии от пёстрого пола под большой картой.
+    if (large) { g.lineWidth = 5; g.strokeStyle = 'rgb(0 0 0 / .55)'; g.stroke(walls) }
+    g.lineWidth = large ? 2.4 : 1.4
+    g.strokeStyle = '#ffc85a'
+    g.stroke(walls)
+    g.strokeStyle = 'rgb(130 200 255 / .9)'
+    g.setLineDash([2, 4])
+    g.stroke(shape(this.frontier))
+    g.setLineDash([])
+
+    const mark = (o: { x: number; z: number }, size: number, color: string, hollow = false) => {
+      if (!world.explored[Math.floor(o.z / CELL) * level.grid.w + Math.floor(o.x / CELL)]) return
+      const { x, y } = view.transformPoint({ x: o.x / CELL, y: o.z / CELL }), r = size * (large ? 1.6 : 1)
+      g.beginPath()
+      g.moveTo(x, y - r); g.lineTo(x + r * 0.8, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.8, y)
+      g.closePath()
+      if (hollow) { g.lineWidth = 1; g.strokeStyle = color; g.stroke() } else { g.fillStyle = color; g.fill() }
+    }
+    for (const o of world.crystals) mark(o, 2.6, '#58b4ff')
+    for (const o of world.chests) mark(o, 3.4, '#ff9a3c')
+    for (const o of world.orbs) mark(o, 2.6, '#ff7ab0')
+    for (const o of world.obelisks) mark(o, 5, o.used ? '#8a7aa0' : '#c58cff', o.used)
+    if (world.portal) mark(world.portal, 6, '#7fc4ff')
+
+    // Стрелка героя показывает, куда он смотрит.
+    const fx = Math.sin(p.rot), fz = Math.cos(p.rot), dx = (fx * c - fz * s) / k, dy = ((fx * s + fz * c) / k) * TILT, l = Math.hypot(dx, dy)
+    const r = large ? 9 : 6, ux = (dx / l) * r, uy = (dy / l) * r, x = w / 2, y = h / 2
+    g.beginPath()
+    g.moveTo(x + ux, y + uy)
+    g.lineTo(x - ux * 0.7 - uy * 0.65, y - uy * 0.7 + ux * 0.65)
+    g.lineTo(x - ux * 0.25, y - uy * 0.25)
+    g.lineTo(x - ux * 0.7 + uy * 0.65, y - uy * 0.7 - ux * 0.65)
+    g.closePath()
+    g.fillStyle = '#fff'
+    g.strokeStyle = '#000'
+    g.lineWidth = 1
+    g.fill()
+    g.stroke()
+  }
+}

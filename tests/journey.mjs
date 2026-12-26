@@ -79,6 +79,17 @@ await until(`game.world.level.id === 'dungeon' && game.world.player.levels.flame
 await page.evaluate('game.world.player.levels.fireball = 1')
 console.log('обелиски: ok')
 
+// Карта: Tab переключает малую, большую и скрытую; на ней действительно что-то нарисовано.
+const ink = () => page.evaluate(`(() => { const c = document.getElementById('map'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n })()`)
+assert.ok(await ink() > 200, 'малая карта пуста')
+for (const mode of ['large', 'off', 'small']) {
+  await page.keyboard.press('Tab')
+  await until(`document.getElementById('map').className === '${mode}'`)
+  await page.waitForTimeout(150)
+  if (mode === 'large') assert.ok(await ink() > 1000, 'большая карта пуста')
+}
+console.log('карта: ok')
+
 const clear = `game.world.enemies.forEach((e) => { e.state = 'dead' })`
 await page.evaluate(clear + '; game.world.player.orbs.fire = 2')
 await until(`document.getElementById('card').classList.contains('on')`)

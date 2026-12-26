@@ -6,6 +6,8 @@ import { buildDungeon, type Collider, type EnemyKind, type Level, type LevelId, 
 /** Все числа баланса в одном месте. */
 export const TUNING = {
   player: { hp: 100, speed: 8.8, accel: 14, radius: 0.55, regenDelay: 4, regen: 8, mana: 100, manaRegen: 10 },
+  /** С какого расстояния место считается разведанным и попадает на карту. */
+  explore: { radius: 25, every: 0.1 },
   // Числа заклинаний и их рост по уровням — в spells.ts.
   ...SPELLS,
   crystal: { charge: 100, range: 3.6, rate: 70, recharge: 5 },
@@ -132,6 +134,10 @@ export class World {
   /** Номер кристалла, из которого маг сейчас тянет ману, или -1. */
   draining = -1
   obelisks: { x: number; z: number; used: boolean }[]
+  /** Разведанные клетки пола: метка по номеру клетки и они же в порядке открытия. */
+  explored: Uint8Array
+  seen: number[] = []
+  private exploreClock = 0
   /** Числа заклинаний с учётом их уровней. */
   spells: Spells
   portal: { x: number; z: number; t: number } | null = null
@@ -168,6 +174,7 @@ export class World {
       id: this.nextId++, kind, burn: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: TUNING.enemies[kind].hp,
       state: 'idle', timer: 1 + this.rand() * 4, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
     }))
+    this.explored = new Uint8Array(this.level.grid.w * this.level.grid.h)
     this.flow = new Int32Array(this.level.grid.w * this.level.grid.h)
     this.blocked = this.level.blocked
     for (const c of this.level.chests) this.chests.push({ id: this.nextId++, x: c.x, z: c.z, t: 9, hp: TUNING.loot.chestHp, ready: true })
@@ -204,6 +211,7 @@ export class World {
     this.stepCrystals(dt)
     this.stepPortal(dt)
     this.stepObelisks(dt)
+    if ((this.exploreClock -= dt) <= 0) { this.exploreClock = TUNING.explore.every; this.explore() }
     if (!this.won && !this.player.dead && this.alive === 0) {
       this.won = true
       this.events.push({ type: 'win' })
@@ -477,6 +485,20 @@ export class World {
       }
     }
     return { x: p.x, z: p.z }
+  }
+
+  /** Наносит на карту пол, который герой видит вблизи. */
+  private explore() {
+    const { grid } = this.level, p = this.player, R = TUNING.explore.radius, n = Math.ceil(R / CELL)
+    const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL)
+    for (let j = Math.max(0, cz - n); j <= Math.min(grid.h - 1, cz + n); j++) {
+      for (let i = Math.max(0, cx - n); i <= Math.min(grid.w - 1, cx + n); i++) {
+        const c = j * grid.w + i, x = (i + 0.5) * CELL, z = (j + 0.5) * CELL
+        if (this.explored[c] || grid.isSolid(i, j) || Math.hypot(x - p.x, z - p.z) > R || !grid.lineOfSight(p.x, p.z, x, z)) continue
+        this.explored[c] = 1
+        this.seen.push(c)
+      }
+    }
   }
 
   /** Герой у неиспользованного обелиска: предлагаем выбор, когда рядом спокойно. */
