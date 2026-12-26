@@ -59,9 +59,9 @@ async function main() {
     $('fade').classList.remove('on')
   }
   controls.onRestart = () => {
-    // Последний уровень пройден — новая игра, иначе текущий уровень сначала.
-    if (world.won && !world.level.next) start('dungeon')
-    else start(world.level.id, entry)
+    // Посреди боя Enter ничего не делает: только после гибели или победы на последнем уровне.
+    if (world.player.dead) start(world.level.id, entry)
+    else if (world.won && !world.level.next) start('dungeon')
   }
   /** Экран темнеет, и в темноте меняется уровень. */
   const goTo = (id: LevelId) => {
@@ -179,7 +179,7 @@ async function main() {
     for (const e of events) {
       switch (e.type) {
         case 'playerHit': hurt = Math.min(1, hurt + 0.3); break
-        case 'playerDead': hud.hideCard(); show('Вы погибли', 'Нажмите R, чтобы начать уровень заново'); break
+        case 'playerDead': hud.hideCard(); show('Вы погибли', 'Нажмите Enter, чтобы начать уровень заново'); break
         case 'noMana': hud.toast('Не хватает маны'); break
         case 'noTarget': hud.toast('Рядом с курсором нет врага'); break
         case 'poisoned': hud.toast('Вы отравлены!'); break

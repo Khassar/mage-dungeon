@@ -34,7 +34,7 @@ console.log('фаербол: ok')
 await page.evaluate(`(() => { const w = game.world, e = w.enemies[0]; w.player.hp = 5; e.x = w.player.x + 1.4; e.z = w.player.z; e.state = 'chase' })()`)
 await until(`!document.getElementById('screen').classList.contains('off')`)
 assert.equal(await page.textContent('#screen-title'), 'Вы погибли')
-await page.keyboard.press('r')
+await page.keyboard.press('Enter')
 await until('game.world.player.hp === 100 && !game.world.player.dead')
 assert.ok(await page.evaluate(`document.getElementById('screen').classList.contains('off')`))
 console.log('смерть и рестарт: ok')
@@ -62,8 +62,12 @@ await page.evaluate(`(() => { const w = game.world, p = w.player; w.orbs.push({ 
 await until(`game.world.player.orbs.fire === 1 && document.getElementById('power').textContent === 'Фаербол +5%'`)
 await until('game.sfx.played.power_up')
 console.log('струя, метеор, сфера: ok')
+// Посреди игры ни R, ни Enter уровень не сбрасывают.
+await page.evaluate('window.before = game.world')
 await page.keyboard.press('r')
-await until('game.world.player.orbs.fire === 0')
+await page.keyboard.press('Enter')
+await page.waitForTimeout(400)
+assert.ok(await page.evaluate('game.world === before && game.world.player.orbs.fire === 1'), 'уровень сбросился')
 
 // «Вверх» и «вправо» должны быть вверх и вправо на экране в обоих ракурсах.
 for (const view of ['диагональ', 'прямо']) {

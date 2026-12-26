@@ -104,7 +104,7 @@ export class Hud {
     $('card-name').textContent = item.name
     $('card-text').textContent = item.text
     $('card-bonus').textContent = fresh ? `Броня +${Math.round(item.armor * 100)}%` : 'Эта вещь у вас уже есть'
-    $('card-next').textContent = last ? 'R — начать новую игру' : 'Перед вами открывается портал — войдите в него'
+    $('card-next').textContent = last ? 'Enter — начать новую игру' : 'Перед вами открывается портал — войдите в него'
     $('card').classList.add('on')
     clearTimeout(this.cardTimer)
     if (!last) this.cardTimer = window.setTimeout(() => this.hideCard(), 7000)

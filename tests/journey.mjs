@@ -113,7 +113,7 @@ console.log('переход в джунгли с вещами: ok')
 
 await page.evaluate('game.world.player.hp = 1; game.world.player.poison = 2')
 await until('game.world.player.dead')
-await page.keyboard.press('r')
+await page.keyboard.press('Enter')
 await until(`!game.world.player.dead && game.world.level.id === 'jungle' && game.world.player.armor === 0.1 && game.world.player.orbs.fire === 2`)
 console.log('после гибели тот же уровень и те же вещи: ok')
 
@@ -166,7 +166,7 @@ await page.evaluate(`game.world.sources.forEach((e) => game.world.hurtEnemy(e, 9
 await until(`document.getElementById('card-name').textContent === 'Корона цитадели' && document.getElementById('armor').textContent === 'Броня 40%'`)
 assert.equal(await text('card-title'), 'Цитадель пала. Вы победили!')
 await page.waitForTimeout(1500)
-await page.keyboard.press('r')
+await page.keyboard.press('Enter')
 await until(`game.world.level.id === 'dungeon' && game.world.player.armor === 0 && document.getElementById('gear').hidden`)
 console.log('победа и новая игра: ok')
 assert.deepEqual(errors, [])

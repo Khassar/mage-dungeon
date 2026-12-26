@@ -26,7 +26,7 @@ export class Controls {
   constructor(canvas: HTMLElement) {
     addEventListener('keydown', (e) => {
       this.keys.add(e.code)
-      if (e.code === 'KeyR' && !e.repeat && !e.metaKey && !e.ctrlKey) this.onRestart()
+      if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) this.onRestart()
       if (e.code === 'KeyV' && !e.repeat) this.onToggleView()
       if (e.code === 'KeyM' && !e.repeat) this.onMute()
       if (e.code === 'KeyG' && !e.repeat) this.onNextSound()
