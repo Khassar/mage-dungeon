@@ -1,5 +1,5 @@
 import * as THREE from 'three'
-import type { OrbKind } from '../sim/world.ts'
+import type { OrbKind, Shot } from '../sim/world.ts'
 import { withVision } from './materials.ts'
 import type { LightSpec } from './vision.ts'
 
@@ -33,10 +33,15 @@ const BOLT = new THREE.Color(1.6, 2.6, 6)
 const VENOM = new THREE.Color(0.5, 1.6, 0.1)
 const ICHOR = new THREE.Color(0.05, 0.2, 0.05)
 const SPARK = new THREE.Color(4, 2.6, 1.1)
+const PLASMA = new THREE.Color(3.6, 0.5, 2.8)
+const PLASMA_DARK = new THREE.Color(0.3, 0.02, 0.35)
+const HELL = new THREE.Color(4, 0.7, 0.08)
 const SLIME = new THREE.Color(0.22, 0.6, 0.04)
 const STEAM = new THREE.Color(0.32, 0.36, 0.4)
 const METAL = new THREE.Color(0.25, 0.3, 0.38)
-export const ACID_LIGHT = new THREE.Color(0.5, 1, 0.15)
+const ACID_LIGHT = new THREE.Color(0.5, 1, 0.15)
+const HELL_LIGHT = new THREE.Color(1, 0.36, 0.12)
+export const SHOT_LIGHT: Record<Shot, THREE.Color> = { acid: ACID_LIGHT, fire: HELL_LIGHT, plasma: new THREE.Color(1, 0.25, 0.8) }
 const BLOOD = new THREE.Color(0.32, 0.01, 0.01)
 export const BOLT_LIGHT = new THREE.Color(0.55, 0.72, 1)
 export const FIRE_LIGHT = new THREE.Color(1, 0.48, 0.16)
@@ -288,6 +293,66 @@ export class Effects {
     for (let i = 0; i < 6; i++) this.emit({ x: x + (Math.random() - 0.5), y: 0.15, z: z + (Math.random() - 0.5), vy: 0.7 + Math.random() * 0.8, max: 0.6 + Math.random() * 0.6, size: 0.05 + Math.random() * 0.08, from: VENOM, to: ICHOR })
   }
 
+  /** След вражеского снаряда. */
+  shotTrail(shot: Shot, x: number, y: number, z: number) {
+    if (shot === 'acid') { this.acidTrail(x, y, z); return }
+    const r = () => (Math.random() - 0.5) * 0.25, fire = shot === 'fire'
+    this.emit({ x: x + r(), y: y + r(), z: z + r(), vx: r(), vy: fire ? 0.8 : 0, vz: r(), max: fire ? 0.35 : 0.16, size: fire ? 0.16 : 0.1, from: fire ? HELL : PLASMA, to: fire ? EMBER : PLASMA_DARK })
+  }
+
+  shotHit(shot: Shot, x: number, y: number, z: number) {
+    if (shot === 'acid') { this.acid(x, y, z); return }
+    const fire = shot === 'fire'
+    this.flashes.push({ x, z, t: 0, power: fire ? 0.35 : 0.2, color: SHOT_LIGHT[shot] })
+    this.sparks(x, y, z, fire ? 22 : 9, fire ? HELL : PLASMA, fire ? 6 : 4.5, fire ? EMBER : PLASMA_DARK)
+  }
+
+  /** Огонь, разгорающийся в ладони беса. */
+  handful(x: number, y: number, z: number) {
+    const r = () => (Math.random() - 0.5) * 0.2
+    this.emit({ x: x + r(), y: y + r(), z: z + r(), vy: 1.2, max: 0.18 + Math.random() * 0.12, size: 0.14 + Math.random() * 0.1, from: HELL, to: EMBER })
+  }
+
+  /** Столб пламени: из-под земли лезет новый враг. */
+  summon(x: number, z: number) {
+    this.flashes.push({ x, z, t: 0, power: 0.7, color: HELL_LIGHT })
+    this.ring(x, z, 1.5, FIRE)
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * 6.3, r = Math.random() * 0.7
+      this.emit({ x: x + Math.cos(a) * r, y: 0.1, z: z + Math.sin(a) * r, vy: 2 + Math.random() * 5, max: 0.35 + Math.random() * 0.4, size: 0.14 + Math.random() * 0.2, drag: 1, from: i % 3 ? HELL : HOT, to: EMBER })
+    }
+  }
+
+  /** Пламя над чашей действующего источника. */
+  fount(x: number, z: number) {
+    const a = Math.random() * 6.3, r = Math.random() * 0.9
+    this.emit({ x: x + Math.cos(a) * r, y: 0.75, z: z + Math.sin(a) * r, vx: -Math.cos(a) * 0.5, vy: 2 + Math.random() * 2.6, vz: -Math.sin(a) * 0.5, max: 0.5 + Math.random() * 0.5, size: 0.14 + Math.random() * 0.16, from: Math.random() < 0.3 ? HOT : HELL, to: EMBER })
+  }
+
+  /** Источник раскалывается: взрыв огня, а затем сиреневое сияние. */
+  purify(x: number, z: number) {
+    this.flashes.push({ x, z, t: 0, power: 2.2, color: RUNE_LIGHT })
+    this.ring(x, z, 9, RUNE)
+    this.sparks(x, 1.6, z, 90, HELL, 12, EMBER)
+    this.sparks(x, 1.6, z, 90, RUNE, 9, DUSK)
+    for (let i = 0; i < 40; i++) this.rune(x, z)
+  }
+
+  /** Удар лап арахнида о пол. */
+  stomp(x: number, z: number, radius: number) {
+    this.ring(x, z, radius, FIRE)
+    for (let i = 0; i < 50; i++) {
+      const a = Math.random() * 6.3, v = 4 + Math.random() * 7
+      this.emit({ x: x + Math.cos(a) * 1.5, y: 0.2, z: z + Math.sin(a) * 1.5, vx: Math.cos(a) * v, vy: 1 + Math.random() * 5, vz: Math.sin(a) * v, max: 0.4 + Math.random() * 0.4, size: 0.08 + Math.random() * 0.14, drag: 2, gravity: 14, from: STONE, to: STONE })
+    }
+  }
+
+  /** Искра, медленно плывущая вверх. */
+  cinder(x: number, z: number) {
+    const r = () => (Math.random() - 0.5) * 0.8
+    this.emit({ x, y: 0.1 + Math.random(), z, vx: r(), vy: 0.7 + Math.random() * 0.9, vz: r(), max: 1.6 + Math.random() * 1.6, size: 0.035 + Math.random() * 0.03, from: HOT, to: EMBER })
+  }
+
   /** Искры из неисправной лампы сыплются на пол. */
   short(x: number, y: number, z: number) {
     this.sparks(x, y, z, 14, SPARK, 3.5, EMBER)
@@ -429,9 +494,17 @@ const ACID_BALL = [
   { geo: new THREE.IcosahedronGeometry(0.2), mat: ballMat(new THREE.Color(1.6, 3.2, 0.4), 1) },
   { geo: new THREE.IcosahedronGeometry(0.36), mat: ballMat(new THREE.Color(0.3, 1.3, 0.06), 0.55) },
 ]
-export function makeAcidMesh(): THREE.Object3D {
+const HELL_BALL = [
+  { geo: new THREE.IcosahedronGeometry(0.19), mat: ballMat(new THREE.Color(5, 2.2, 0.4), 1) },
+  { geo: new THREE.IcosahedronGeometry(0.36), mat: ballMat(new THREE.Color(2.4, 0.3, 0.03), 0.55) },
+]
+const PLASMA_BALL = [
+  { geo: new THREE.IcosahedronGeometry(0.13).scale(1, 1, 2.2), mat: ballMat(new THREE.Color(4.5, 1.8, 4), 1) },
+  { geo: new THREE.IcosahedronGeometry(0.24).scale(1, 1, 2), mat: ballMat(new THREE.Color(1.8, 0.15, 1.4), 0.5) },
+]
+export function makeShotMesh(shot: Shot): THREE.Object3D {
   const g = new THREE.Group()
-  ACID_BALL.forEach(({ geo, mat }, i) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = i; g.add(m) })
+  ;({ acid: ACID_BALL, fire: HELL_BALL, plasma: PLASMA_BALL })[shot].forEach(({ geo, mat }, i) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = i; g.add(m) })
   return g
 }
 

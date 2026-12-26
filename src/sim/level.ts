@@ -1,15 +1,16 @@
 import { CELL, Grid } from './grid.ts'
 import { crowd, rng } from './crowd.ts'
 
-export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter'
-export type LevelId = 'dungeon' | 'jungle' | 'ship'
+export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'source'
+export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell'
 /** Порядок уровней: по нему же их выбирают цифрами. */
-export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship']
+export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell']
 /** Вещь за зачистку уровня. */
-export interface Reward { id: 'bone_armor' | 'scale_cloak' | 'xeno_carapace'; name: string; text: string; armor: number }
+export interface Reward { id: 'bone_armor' | 'scale_cloak' | 'xeno_carapace' | 'demon_crown'; name: string; text: string; armor: number }
 /** rot — светильник висит на стене и смотрит в эту сторону; blink — аварийный, мигает; broken — неисправный, судорожно вспыхивает; intensity 0 — перегорел. */
 export interface Lamp { x: number; z: number; radius: number; intensity: number; color: number; rot?: number; blink?: boolean; broken?: boolean }
-export interface Collider { x: number; z: number; r: number }
+/** low — преграда только под ногами: ходить нельзя, а снаряды пролетают. */
+export interface Collider { x: number; z: number; r: number; low?: boolean }
 export interface Prop { model: string; x: number; z: number; rot: number; scale: number }
 export interface Torch { x: number; z: number; rot: number; lx: number; lz: number }
 export interface Room { name: string; x: number; z: number; w: number; h: number; tint: number }
@@ -34,6 +35,10 @@ export interface Level {
   crystals: { x: number; z: number }[]
   /** Обелиски, где улучшают заклинания. */
   obelisks: { x: number; z: number }[]
+  /** Источники, из которых лезут враги, пока их не разрушишь; просыпаются, когда герой входит в их зал. */
+  springs: { x: number; z: number; room: Room }[]
+  /** Озёра лавы. */
+  pools: { x: number; z: number; r: number }[]
   colliders: Collider[]
   /** Клетки, по которым нельзя прокладывать путь (стены и мебель). */
   blocked: Uint8Array
@@ -46,6 +51,7 @@ export interface Level {
 
 export const CRYSTAL_RADIUS = 0.75
 export const OBELISK_RADIUS = 0.95
+export const SPRING_RADIUS = 1.35
 
 /** Клетки, занятые стенами или предметами: через них путь не прокладывается. */
 export function blockCells(grid: Grid, colliders: Collider[]): Uint8Array {
@@ -122,6 +128,7 @@ export const rewards = {
   bone_armor: { id: 'bone_armor', name: 'Костяной доспех', text: 'Рёбра павших скелетов, скреплённые гоблинскими клыками', armor: 0.1 },
   scale_cloak: { id: 'scale_cloak', name: 'Плащ из чешуи', text: 'Сброшенная кожа рептилоидов, прочнее любой кольчуги', armor: 0.1 },
   xeno_carapace: { id: 'xeno_carapace', name: 'Панцирь ксеноморфа', text: 'Чёрные пластины, которые не берёт даже кислота', armor: 0.1 },
+  demon_crown: { id: 'demon_crown', name: 'Корона цитадели', text: 'Рога поверженных демонов, в которых ещё тлеет адский огонь', armor: 0.1 },
 } satisfies Record<Reward['id'], Reward>
 
 export function buildDungeon(): Level {
@@ -193,7 +200,7 @@ export function buildDungeon(): Level {
 
   return {
     id: 'dungeon', name: 'Подземелье', cleared: 'Подземелье зачищено', next: 'jungle', reward: rewards.bone_armor,
-    grid, rooms: ROOMS, props, torches, lamps: [], vents: [], crystals, obelisks, colliders, blocked, spawn,
+    grid, rooms: ROOMS, props, torches, lamps: [], vents: [], springs: [], pools: [], crystals, obelisks, colliders, blocked, spawn,
     enemies: crowd(grid, blocked, spawn, ROOMS.slice(1).map((r) => ({ x: r.x + r.w / 2, z: r.z + r.h / 2, rx: r.w / 2 - 2, rz: r.h / 2 - 2, packs: Math.max(2, Math.round((r.w * r.h) / 165)) })), { small: 'skeleton', big: 'goblin', size: 21, leaders: 1.8 }, rand),
     chests: [{ x: 62 * CELL, z: 17 * CELL }],
   }

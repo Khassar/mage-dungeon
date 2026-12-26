@@ -69,6 +69,15 @@ const SCENES = {
   shipacid: `G.start('ship'); const o = G.world.obelisks[0]; stand(o.x + 4, o.z + 3); foes([...ring('spitter', 3, 7, 0.4), ...ring('spider', 9, 5)]); G.run(1.1, 30)`,
   shipchest: `G.start('ship'); foes([['spitter', 3, 2], ['spider', -4, 20]]); G.world.hurtEnemy(G.world.enemies[0], 999, 0, 0); G.run(2.4, 40)`,
   shiproom: `G.start('ship'); G.start('ship', { ...G.world.carry, armor: 0.1, items: [G.world.level.reward] }); G.world.enemies.length = 1; const r = G.world.level.rooms[4]; stand((r.x + r.w / 2) * 2, (r.z + r.h / 2) * 2 + 4); for (let i = 0; i < 2; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(0.6, 10)`,
+  hell: `G.start('hell'); G.run(0.8, 10)`,
+  hellhall: `G.start('hell'); const r = G.world.level.rooms[1]; G.world.enemies = G.world.enemies.filter((e) => e.kind === 'source'); G.view.setWorld(G.world); stand((r.x + 5) * 2, (r.z + 9) * 2); G.run(0.8, 16)`,
+  hellzoo: `G.start('hell'); foes([['knight', -2.4, 1.2], ['imp', 0.2, 2.8], ['imp', 2.4, 1]]); const w = G.world; w.step = () => {}; w.enemies.forEach((e, i) => { e.state = 'idle'; e.rot = 0.8 }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
+  hellboss: `G.start('hell'); const b = G.world.enemies.find((e) => e.kind === 'arachnid'); stand(b.x - 1, b.z + 6); foes([['arachnid', 1, -5]]); for (let i = 0; i < 2; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(0.5, 10); G.world.enemies[0].shield = 260; G.world.enemies[0].hp = 1100; G.run(1.1, 30)`,
+  hellbossbare: `G.start('hell'); const b = G.world.enemies.find((e) => e.kind === 'arachnid'); stand(b.x - 1, b.z + 6); foes([['arachnid', 1, -4]]); const w = G.world; w.enemies[0].shield = 0; w.step = () => {}; w.enemies[0].state = 'idle'; w.enemies[0].rot = 0.5; for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
+  hellspring: `G.start('hell'); const s = G.world.level.springs[0]; stand(s.x - 5, s.z + 6); for (let i = 0; i < 5; i++) { G.run(0.6, 10); G.world.player.hp = 100 } G.run(0.2, 4)`,
+  hellpure: `G.start('hell'); const w = G.world, s = w.level.springs[2]; stand(s.x - 4, s.z + 4); w.enemies = w.enemies.filter((e) => e.kind === 'source'); G.view.setWorld(w); w.stepObelisks = () => {}; w.kill(w.enemies[2], 0, 0, 0); G.run(1.6, 30)`,
+  hellwin: `G.start('hell'); G.world.enemies.forEach((e) => { e.state = 'dead' }); G.run(1, 10)`,
+  hellassault: `G.start('hell'); const w = G.world, e = w.enemies[60], g = w.level.grid; let a = 0; while (a < 6.3 && !g.lineOfSight(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13, e.x, e.z)) a += 0.26; stand(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13); w.alertNear(e); e.state = 'chase'; G.run(1.7, 30)`,
   swarm: `G.start('jungle'); foes([...ring('snake', 26, 7), ...ring('reptile', 5, 6)]); G.run(0.5, 24); G.world.castMeteor({ aimX: G.world.player.x + 5, aimZ: G.world.player.z }); G.run(1.2, 30)`,
 }
 const names = process.argv.slice(2)

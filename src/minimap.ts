@@ -99,6 +99,7 @@ export class Minimap {
     for (const o of world.chests) mark(o, 3.4, '#ff9a3c')
     for (const o of world.orbs) mark(o, 2.6, '#ff7ab0')
     for (const o of world.obelisks) mark(o, 5, o.used ? '#8a7aa0' : '#c58cff', o.used)
+    for (const o of world.sources) mark(o, 6, '#ff4a2a', o.state !== 'active')
     if (world.portal) mark(world.portal, 6, '#7fc4ff')
 
     // Стрелка героя показывает, куда он смотрит.

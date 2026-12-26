@@ -92,7 +92,7 @@ console.log('направления в обоих ракурсах: ok')
 
 await page.goto('http://localhost:5173/?manual')
 await page.waitForFunction('window.game')
-for (const level of ['dungeon', 'jungle', 'ship']) console.log(`стоимость, ${level}:`, await page.evaluate((level) => {
+for (const level of ['dungeon', 'jungle', 'ship', 'hell']) console.log(`стоимость, ${level}:`, await page.evaluate((level) => {
   window.game.start(level)
   const G = window.game, w = G.world, g = w.level.grid
   w.enemies.forEach((e) => { e.state = 'chase' })

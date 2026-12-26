@@ -82,8 +82,11 @@ export class ForceField {
   private born = 1
   private gone = 1
   private flash = 0
+  private size: number
 
-  constructor() {
+  /** size — во сколько раз поле больше, чем у мага. */
+  constructor(size = 1) {
+    this.size = size
     const geo = new THREE.IcosahedronGeometry(1, 5), n = geo.attributes.position.count, bary = new Float32Array(n * 3)
     for (let i = 0; i < n; i++) bary[i * 3 + (i % 3)] = 1
     geo.setAttribute('bary', new THREE.BufferAttribute(bary, 3))
@@ -152,8 +155,8 @@ export class ForceField {
     for (const h of this.hits) h.w = Math.min(1, h.w + dt / HIT_TIME)
     this.mesh.visible = power > 0 || this.gone < 1
     const swell = 1 + (this.gone < 1 ? this.gone * 0.5 : this.flash * 0.05)
-    this.mesh.position.set(x, 1.2, z)
-    this.mesh.scale.set(1.3 * swell, 1.55 * swell, 1.3 * swell)
+    this.mesh.position.set(x, 1.2 * this.size, z)
+    this.mesh.scale.set(1.3 * swell, (this.size > 1 ? 1.25 : 1.55) * swell, 1.3 * swell).multiplyScalar(this.size)
     const u = this.mesh.material.uniforms
     u.uTime.value = time; u.uPower.value = power; u.uBorn.value = this.born; u.uGone.value = this.gone; u.uFlash.value = this.flash
   }
@@ -226,6 +229,15 @@ export function wear(root: THREE.Object3D, item: Reward) {
   }
   // Чёрные пластины на голове: гребень и светящиеся прорези.
   const head = root.getObjectByName('head')
+  // Корона рогов вокруг тульи шляпы.
+  if (item.id === 'demon_crown' && head) {
+    const parts: Part[] = []
+    for (let i = 0; i < 7; i++) {
+      const a = (i / 7) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), cone = new THREE.ConeGeometry(0.085, 0.6, 5).translate(0, 0.3, 0)
+      parts.push({ geo: cone, color: 0x3a2226, at: [s * 0.56, 0.86, c * 0.56], rot: [c * 0.5, 0, -s * 0.5] }, { geo: new THREE.IcosahedronGeometry(0.07), color: 0xff5a1a, at: [s * 0.6, 0.86, c * 0.6], glow: 2 })
+    }
+    head.add(new THREE.Mesh(sculpt(parts), tinted()))
+  }
   if (item.id === 'xeno_carapace' && head) {
     const plate = new THREE.IcosahedronGeometry(1, 1), slit = new THREE.BoxGeometry(1, 1, 1), parts: Part[] = []
     for (const s of [-1, 1]) for (let i = 0; i < 3; i++) parts.push(

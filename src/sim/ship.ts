@@ -141,7 +141,7 @@ export function buildShip(): Level {
   }
 
   return {
-    id: 'ship', name: 'Космический корабль', cleared: 'Корабль зачищен', next: null, reward: rewards.xeno_carapace,
-    grid, rooms, props, torches: [], lamps, vents, crystals, obelisks, colliders, blocked, spawn, enemies, chests: [],
+    id: 'ship', name: 'Космический корабль', cleared: 'Корабль зачищен', next: 'hell', reward: rewards.xeno_carapace,
+    grid, rooms, props, torches: [], lamps, vents, springs: [], pools: [], crystals, obelisks, colliders, blocked, spawn, enemies, chests: [],
   }
 }

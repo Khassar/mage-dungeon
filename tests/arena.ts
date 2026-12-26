@@ -109,7 +109,7 @@ export function buildArena(): Level {
   return {
     id: 'dungeon', name: 'Подземелье', cleared: 'Подземелье зачищено', next: 'jungle',
     reward: { id: 'bone_armor', name: 'Костяной доспех', text: 'Рёбра павших скелетов, скреплённые гоблинскими клыками', armor: 0.1 },
-    grid, rooms: ROOMS, props, torches, lamps: [], vents: [], crystals, obelisks: [], colliders, blocked,
+    grid, rooms: ROOMS, props, torches, lamps: [], vents: [], springs: [], pools: [], crystals, obelisks: [], colliders, blocked,
     spawn: { x: 7 * CELL, z: 32.5 * CELL },
     enemies: [
       ...ENEMIES.map(([x, z]) => ({ x: x * CELL, z: z * CELL, kind: 'skeleton' as const })),

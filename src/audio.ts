@@ -50,6 +50,18 @@ const SETS = {
   moan: { takes: 2, gain: 0.55 },
   crawl: { takes: 2, gain: 0.6 },
   buzz: { takes: 2, gain: 0.3 },
+  upgrade: { takes: 1, gain: 0.75 },
+  imp_growl: { takes: 2, gain: 0.5 },
+  imp_death: { takes: 2, gain: 0.6 },
+  imp_throw: { takes: 2, gain: 0.5 },
+  arachnid: { takes: 2, gain: 0.95 },
+  arachnid_death: { takes: 1, gain: 1.1 },
+  plasma: { takes: 2, gain: 0.4 },
+  servo: { takes: 2, gain: 0.4 },
+  source_wake: { takes: 1, gain: 0.95 },
+  spawn: { takes: 2, gain: 0.45 },
+  source_break: { takes: 1, gain: 1.1 },
+  hell: { takes: 1, gain: 0.2 },
 } as const
 
 export type Sound = keyof typeof SETS

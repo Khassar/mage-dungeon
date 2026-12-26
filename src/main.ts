@@ -21,8 +21,12 @@ const VOICE: Record<EnemyKind, { notice: Sound; hit: Sound; death: Sound }> = {
   spider: { notice: 'spider', hit: 'xeno_hit', death: 'spider_death' },
   xeno: { notice: 'xeno_screech', hit: 'xeno_hit', death: 'xeno_death' },
   spitter: { notice: 'spitter_growl', hit: 'xeno_hit', death: 'xeno_death' },
+  knight: { notice: 'growl', hit: 'bone_hit', death: 'bone_death' },
+  imp: { notice: 'imp_growl', hit: 'goblin_hit', death: 'imp_death' },
+  arachnid: { notice: 'arachnid', hit: 'xeno_hit', death: 'arachnid_death' },
+  source: { notice: 'source_wake', hit: 'bone_hit', death: 'source_break' },
 }
-const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship' }
+const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship', hell: 'hell' }
 
 async function main() {
   const canvas = $('view') as HTMLCanvasElement
@@ -105,19 +109,25 @@ async function main() {
         case 'enemyNotice': sfx.play(voice.notice, { ...pos, pitch: 0.14 }); break
         case 'enemyHit': sfx.play(voice.hit, { ...pos, pitch: 0.1 }); break
         case 'enemyDead': sfx.play(voice.death, pos); break
-        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' ? undefined : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
+        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' || at?.kind === 'imp' ? undefined : at?.kind === 'arachnid' ? sfx.play('servo', { ...pos, volume: 1.6 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
         case 'playerHit': sfx.play('hurt'); break
         case 'ventBurst': sfx.play('vent', pos); break
         case 'leap': sfx.play('swing', { ...pos, volume: 1.3 }); break
-        case 'spit': sfx.play('spit', { ...pos, pitch: 0.12 }); break
-        case 'acidHit': sfx.play('acid', { ...pos, pitch: 0.12 }); break
+        case 'spit': sfx.play(at?.kind === 'imp' ? 'imp_throw' : at?.kind === 'arachnid' ? 'plasma' : 'spit', { ...pos, pitch: 0.12 }); break
+        case 'acidHit': ev.shot === 'acid' ? sfx.play('acid', { ...pos, pitch: 0.12 }) : sfx.play('explosion', { ...pos, pitch: 0.2, volume: ev.shot === 'fire' ? 0.4 : 0.15 }); break
+        case 'bossShield': sfx.play('shield_hit', { ...pos, volume: ev.broken ? 1.5 : 0.6, pitch: 0.12 }); break
+        case 'stomp': sfx.play('meteor_hit', { ...pos, volume: 0.45 }); break
+        case 'sourceWake': sfx.play('source_wake', pos); break
+        case 'sourceHit': sfx.play('chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
+        case 'sourceBreak': sfx.play('source_break', pos); break
+        case 'spawn': sfx.play('spawn', { ...pos, pitch: 0.12 }); break
         case 'playerDead': sfx.play('defeat', { pitch: 0 }); break
         case 'meteorCast': sfx.play('meteor_fall', pos); break
         case 'meteorLand': sfx.play('meteor_hit', pos); break
         case 'chestHit': sfx.play(crate, { ...pos, volume: 0.35, pitch: 0.2 }); break
         case 'chestBreak': sfx.play(crate, pos); break
         case 'orbEaten': sfx.play('power_up'); break
-        case 'upgrade': sfx.play('reward', { pitch: 0 }); break
+        case 'upgrade': sfx.play('upgrade', { pitch: 0 }); break
         case 'lightning': sfx.play('lightning', { pitch: 0.1 }); break
         case 'shieldUp': sfx.play('shield_up'); break
         case 'shieldHit': sfx.play('shield_hit', { volume: 0.8, pitch: 0.12 }); break
@@ -131,12 +141,18 @@ async function main() {
   }
 
   /** Звуки, которые держат в напряжении на корабле: сердце, вой вдалеке, возня в шахтах, треск ламп. */
-  let moan = 9, crawl = 4, buzz = 3
+  let moan = 9, crawl = 4, buzz = 3, servo = 0
   const dread = (dt: number) => {
     const { player: p, level, enemies } = world, ship = level.id === 'ship' && !world.won && !p.dead
     const near = (o: { x: number; z: number }, d: number) => Math.hypot(o.x - p.x, o.z - p.z) < d
     // Сердце колотится, когда ксеноморф вышел на охоту и он рядом, — даже если его ещё не видно.
     sfx.sustain('heartbeat', ship && (p.hp < 35 || enemies.some((e) => e.kind === 'xeno' && e.awake && e.state !== 'dead' && near(e, 24))), 0.8)
+    // Шаги арахнида слышно издалека.
+    if ((servo -= dt) < 0) {
+      servo = 0.42
+      const boss = enemies.find((e) => e.kind === 'arachnid' && e.state !== 'dead' && Math.hypot(e.vx, e.vz) > 1 && near(e, 32))
+      if (boss) sfx.play('servo', { x: boss.x, z: boss.z, pitch: 0.12 })
+    }
     if (!ship) return
     moan -= dt; crawl -= dt; buzz -= dt
     if (moan < 0) { const a = Math.random() * 6.3; moan = 16 + Math.random() * 18; sfx.play('moan', { x: p.x + Math.sin(a) * 16, z: p.z + Math.cos(a) * 16, pitch: 0.15 }) }
@@ -155,7 +171,7 @@ async function main() {
     hud.choose(world, (id) => {
       controls.forget()
       if (id) world.upgrade(index, id)
-      else hud.toast('Обелиск подождёт: отойдите и подойдите снова')
+      else hud.toast('Подождёт: отойдите и подойдите снова')
     })
   }
 
@@ -168,7 +184,9 @@ async function main() {
         case 'noTarget': hud.toast('Рядом с курсором нет врага'); break
         case 'poisoned': hud.toast('Вы отравлены!'); break
         case 'orbEaten': hud.toast({ fire: `Фаербол усилен: +${hud.bonus(world, 'fire')}%`, mana: `Запас маны: ${world.maxMana}`, regen: `Мана восстанавливается быстрее: +${hud.bonus(world, 'regen')}%` }[e.kind]); break
-        case 'obeliskBusy': hud.toast('Обелиск откроется, когда рядом не будет врагов'); break
+        case 'obeliskBusy': hud.toast('Улучшение откроется, когда рядом не будет врагов'); break
+        case 'sourceWake': hud.toast('Источник пробудился! Разрушьте его'); break
+        case 'sourceBreak': hud.toast('Источник разрушен: подойдите и улучшите заклинание'); break
         case 'obelisk': openObelisk(e.index); break
         case 'upgrade': hud.toast(`${spellName(e.spell)}: уровень ${world.player.levels[e.spell]}`); break
         case 'reward': hud.reward(e.item, e.fresh, world.level.cleared, !world.level.next); break

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CELL, Grid } from '../src/sim/grid.ts'
 import { buildArena } from './arena.ts'
+import { buildHell } from '../src/sim/hell.ts'
 import { buildShip } from '../src/sim/ship.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
 import { buildDungeon } from '../src/sim/level.ts'
@@ -541,20 +542,20 @@ test('телепорт со второго уровня бьёт волной в
 })
 
 test('до обелисков можно дойти, и по два стоит на каждом уровне', () => {
-  for (const l of [buildDungeon(), buildJungle(), buildShip()]) {
-    assert.equal(l.obelisks.length, 2)
+  for (const l of [buildDungeon(), buildJungle(), buildShip(), buildHell()]) {
+    assert.equal(l.obelisks.length, l.id === 'hell' ? 0 : 2)
     const { w } = l.grid, cell = (x: number, z: number) => Math.floor(z / CELL) * w + Math.floor(x / CELL)
     const seen = new Set([cell(l.spawn.x, l.spawn.z)])
     for (const c of seen) for (const n of [c - 1, c + 1, c - w, c + w]) if (!l.blocked[n]) seen.add(n)
-    for (const o of l.obelisks) assert.ok([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([x, z]) => seen.has(cell(o.x + x, o.z + z))), `${l.name}: ${o.x}, ${o.z}`)
+    for (const o of [...l.obelisks, ...l.springs]) assert.ok([[2, 0], [-2, 0], [0, 2], [0, -2]].some(([x, z]) => seen.has(cell(o.x + x, o.z + z))), `${l.name}: ${o.x}, ${o.z}`)
     for (const e of l.enemies) assert.ok(seen.has(cell(e.x, e.z)), `${l.name}: враг отрезан ${e.x}, ${e.z}`)
   }
 })
 
 test('стычка с одной стаей не поднимает полкарты', () => {
-  for (const id of ['dungeon', 'jungle', 'ship'] as const) {
+  for (const id of ['dungeon', 'jungle', 'ship', 'hell'] as const) {
     const w = new World(1, id), awake = new Set<number>(), { grid } = w.level
-    const note = () => { for (const e of w.enemies) if (!['idle', 'wander', 'dead', 'hidden', 'lurk'].includes(e.state)) awake.add(e.id) }
+    const note = () => { for (const e of w.enemies) if (!['idle', 'wander', 'dead', 'hidden', 'lurk', 'dormant'].includes(e.state)) awake.add(e.id) }
     for (let i = 0; i < 600; i++) { w.step(DT, still(w)); note() }
     assert.equal(awake.size, 0, `${id}: на старте проснулись ${awake.size}`)
     const e = w.enemies[5]
@@ -687,4 +688,118 @@ test('последние враги корабля, даже из шахт, са
   for (let t = 0; t < 60 && bites < 6; t += DT) { w.player.hp = 100; w.step(DT, still(w)); bites += w.events.filter((e) => e.type === 'playerHit').length; w.events = [] }
   assert.ok(bites >= 6, `укусов ${bites}`)
   assert.ok(keep.every((e) => e.state !== 'hidden'))
+})
+
+test('цитадель: четыре источника в пустых квадратных залах, ни одного обелиска, четыре мини-босса', () => {
+  const l = buildHell(), n = { knight: 0, imp: 0, arachnid: 0 } as Record<string, number>
+  for (const e of l.enemies) n[e.kind]++
+  assert.equal(l.springs.length, 4)
+  assert.equal(l.obelisks.length, 0)
+  assert.deepEqual(Object.keys(n).length, 3)
+  assert.ok(n.arachnid === 4 && n.knight > 150 && n.imp > 60, JSON.stringify(n))
+  for (const { x, z, room: r } of l.springs) {
+    assert.equal(r.w, r.h)
+    assert.ok(x === (r.x + r.w / 2) * CELL && z === (r.z + r.h / 2) * CELL, 'источник посередине')
+    assert.ok(!l.enemies.some((e) => e.x > r.x * CELL && e.x < (r.x + r.w) * CELL && e.z > r.z * CELL && e.z < (r.z + r.h) * CELL), 'в зале источника никого нет заранее')
+  }
+})
+
+/** Цитадель без врагов: остаются только источники. */
+function springs() {
+  const l = buildHell()
+  l.enemies = []
+  const w = new World(3, l), s = w.sources[0], { room } = l.springs[0]
+  return { w, s, room }
+}
+
+test('источник просыпается, когда герой входит в его зал, и рождает врагов не больше предела', () => {
+  const { w, s, room } = springs()
+  place(w.player, (room.x - 1) * CELL, (room.z + 7) * CELL)
+  run(w, 2, () => ({}))
+  assert.equal(s.state, 'dormant')
+  assert.equal(w.alive, 0)
+  place(w.player, (room.x + 0.6) * CELL, (room.z + 7) * CELL)
+  const seen: string[] = []
+  let most = 0
+  for (let t = 0; t < 40; t += DT) { w.player.hp = 100; w.step(DT, still(w)); most = Math.max(most, w.alive); seen.push(...w.events.map((e) => e.type)); w.events = [] }
+  assert.ok(seen.includes('sourceWake') && seen.filter((e) => e === 'spawn').length >= TUNING.source.first, lab(seen))
+  assert.equal(most, TUNING.source.brood)
+  assert.deepEqual([...new Set(w.enemies.map((e) => e.kind))].sort(), ['imp', 'knight', 'source'])
+  assert.equal(w.sources.filter((o) => o.state === 'active').length, 1, 'остальные спят')
+  // Убитых сменяют новые, а тела исчезают.
+  const before = w.total
+  for (const e of w.enemies) if (e.kind !== 'source') { e.state = 'dead'; e.hp = 0; e.timer = 0 }
+  for (let t = 0; t < 12; t += DT) { w.player.hp = 100; w.step(DT, still(w)) }
+  assert.ok(w.alive > 5 && w.total > before, `живых ${w.alive}, всего ${w.total}`)
+  assert.ok(w.enemies.length <= 4 + 2 * TUNING.source.brood, `тела не убраны: ${w.enemies.length}`)
+})
+
+test('разрушенный источник больше никого не рождает и один раз улучшает заклинание', () => {
+  const { w, s } = springs()
+  place(w.player, s.x, s.z + 9)
+  w.step(DT, still(w))
+  assert.equal(s.state, 'active')
+  ;(w as any).hurtEnemy(s, 5000, 0, -1)
+  assert.equal(s.state, 'dead')
+  assert.equal(w.obelisks.length, 1)
+  for (const e of w.enemies) if (e.kind !== 'source') e.state = 'dead'
+  w.events = []
+  const seen = run(w, 4, () => ({}))
+  assert.ok(!seen.includes('spawn'))
+  assert.equal(w.won, false, 'остались ещё три источника')
+  place(w.player, s.x, s.z + 2.6)
+  assert.ok(run(w, 0.8, () => ({})).includes('obelisk'))
+  assert.ok(w.upgrade(0, 'fireball'))
+  assert.equal(w.player.levels.fireball, 2)
+  assert.ok(!w.upgrade(0, 'fireball'), 'второй раз нельзя')
+  for (const o of w.sources) (w as any).hurtEnemy(o, 5000, 0, 0)
+  for (const e of w.enemies) e.state = 'dead'
+  run(w, 0.1, () => ({}))
+  assert.equal(w.won, true)
+})
+
+test('источник можно разрушить обычными заклинаниями, а метеор его только ранит', () => {
+  const { w, s } = springs()
+  place(w.player, s.x, s.z + 9)
+  w.step(DT, { ...still(w), meteor: true, aimX: s.x, aimZ: s.z })
+  run(w, 2.5, () => ({}))
+  assert.ok(s.hp < TUNING.enemies.source.hp && s.hp > 0, `${s.hp}`)
+  for (let t = 0; t < 180 && s.state !== 'dead'; t += DT) { w.player.hp = 100; w.step(DT, { ...still(w), fire: true, aimX: s.x, aimZ: s.z }) }
+  assert.equal(s.state, 'dead')
+})
+
+test('поле мини-босса принимает урон раньше здоровья и восстанавливается, если его не трогать', () => {
+  const { w, e } = duel('goblin', 12), A = TUNING.arachnid, { hp } = TUNING.enemies.arachnid
+  Object.assign(e, { kind: 'arachnid', hp, shield: A.shield, state: 'recover', timer: 99 })
+  const hurt = (n: number) => (w as any).hurtEnemy(e, n, 0, -1)
+  hurt(100)
+  assert.equal(e.hp, hp)
+  assert.equal(e.shield, A.shield - 100)
+  hurt(A.shield)
+  assert.equal(e.shield, 0)
+  assert.equal(e.hp, hp - 100)
+  assert.ok(w.events.some((q) => q.type === 'bossShield' && q.broken))
+  place(w.player, 14, 6)
+  const idle = (t: number) => { for (let i = 0; i < t * 60; i++) { Object.assign(e, { state: 'recover', timer: 99 }); w.step(DT, still(w)) } }
+  idle(A.calm - 0.5)
+  assert.equal(e.shield, 0)
+  idle(A.shield / A.refill + 1)
+  assert.equal(e.shield, A.shield)
+  assert.equal(e.hp, hp - 100, 'здоровье само не растёт')
+})
+
+test('бес бросает огонь издалека, а вблизи дерёт когтями; арахнид бьёт очередью', () => {
+  const fight = (kind: 'imp' | 'arachnid', d: number) => {
+    const { w, e } = duel('goblin', d)
+    Object.assign(e, { kind, hp: TUNING.enemies[kind].hp, state: 'chase', timer: 0 })
+    const seen: string[] = []
+    for (let i = 0; i < 150; i++) { w.player.hp = 100; w.step(DT, still(w)); seen.push(...w.events.map((q) => q.type)); w.events = [] }
+    return seen
+  }
+  const far = fight('imp', 8)
+  assert.ok(far.includes('spit') && far.includes('playerHit'), lab(far))
+  const near = fight('imp', 1.6).slice(0, 400)
+  assert.ok(near.indexOf('playerHit') >= 0 && (near.indexOf('spit') < 0 || near.indexOf('playerHit') < near.indexOf('spit')), lab(near))
+  assert.ok(fight('arachnid', 10).filter((q) => q === 'spit').length > 8)
+  assert.ok(fight('arachnid', 3).includes('stomp'))
 })

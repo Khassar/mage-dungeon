@@ -76,7 +76,7 @@ export function buildJungle(): Level {
     reward: rewards.scale_cloak,
     grid,
     rooms: glades.map(([x, z, r], i) => ({ name: `Поляна ${i + 1}`, x: x - r, z: z - r, w: r * 2, h: r * 2, tint: 0xffffff })),
-    props, torches: [], vents: [],
+    props, torches: [], vents: [], springs: [], pools: [],
     lamps: glades.map(([x, z, r]) => ({ x: x * CELL, z: z * CELL, radius: r * CELL * 1.9, intensity: 1.15, color: 0xffe2a0 })),
     crystals, obelisks, colliders, blocked, spawn,
     enemies: crowd(grid, blocked, spawn, glades.slice(1).map(([x, z, r]) => ({ x, z, rx: r - 1.5, rz: r - 1.5, packs: 2 })), { small: 'snake', big: 'reptile', size: 25, leaders: 2.5 }, rand),
