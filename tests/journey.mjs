@@ -82,7 +82,7 @@ console.log('обелиски: ok')
 // Карта: Tab переключает малую, большую и скрытую; на ней действительно что-то нарисовано.
 const ink = () => page.evaluate(`(() => { const c = document.getElementById('map'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n })()`)
 assert.ok(await ink() > 200, 'малая карта пуста')
-for (const mode of ['large', 'off', 'small']) {
+for (const mode of ['large', 'small', 'large', 'small']) {
   await page.keyboard.press('Tab')
   await until(`document.getElementById('map').className === '${mode}'`)
   await page.waitForTimeout(150)
@@ -119,7 +119,24 @@ console.log('после гибели тот же уровень и те же в�
 
 await page.evaluate(clear)
 await until(`document.getElementById('card-name').textContent === 'Плащ из чешуи' && document.getElementById('armor').textContent === 'Броня 20%'`)
-assert.match(await text('card-title'), /победили/)
+assert.equal(await text('card-title'), 'Джунгли зачищены')
+await until('game.world.portal && game.world.portal.t > 1')
+// В портал: управление мышью уже проверено, поэтому просто ставим героя внутрь.
+await page.evaluate('Object.assign(game.world.player, { x: game.world.portal.x, z: game.world.portal.z })')
+await until(`game.world.level.id === 'ship'`)
+assert.equal(await page.evaluate('[...new Set(game.world.enemies.map((e) => e.kind))].sort().join()'), 'spider,spitter,xeno')
+await until('game.sfx.played.ship')
+// Шахта открывается, жирный плюётся, контейнер разбивается.
+await page.evaluate(`(() => { const w = game.world, e = w.enemies.find((q) => q.state === 'hidden'), v = w.level.vents[e.vent]; Object.assign(w.player, { hp: 100, x: v.x + Math.sin(v.rot) * 5, z: v.z + Math.cos(v.rot) * 5 }) })()`)
+await until('game.sfx.played.vent')
+await page.evaluate(`(() => { const w = game.world, e = w.enemies.find((q) => q.kind === 'spitter'); Object.assign(w.player, { hp: 100, x: e.x + 3, z: e.z }); e.state = 'chase' })()`)
+await until('game.world.player.hp = 100, game.sfx.played.spit && game.sfx.played.acid')
+await page.evaluate(`(() => { const e = game.world.enemies.find((q) => q.kind === 'spitter' && q.state !== 'dead'); game.world.hurtEnemy(e, 999, 0, 0) })()`)
+await until('game.world.chests.length > 0')
+console.log('корабль: шахта, кислота, контейнер: ok')
+await page.evaluate(clear)
+await until(`document.getElementById('card-name').textContent === 'Панцирь ксеноморфа' && document.getElementById('armor').textContent === 'Броня 30%'`)
+assert.equal(await text('card-title'), 'Корабль зачищен. Вы победили!')
 await page.waitForTimeout(1500)
 await page.keyboard.press('r')
 await until(`game.world.level.id === 'dungeon' && game.world.player.armor === 0 && document.getElementById('gear').hidden`)

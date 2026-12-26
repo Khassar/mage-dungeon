@@ -5,18 +5,20 @@ import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
 import { AIM_Y } from '../input.ts'
 import type { EnemyKind, LevelId } from '../sim/level.ts'
-import { TUNING, angleDelta, type Enemy, type GameEvent, type World } from '../sim/world.ts'
+import { TUNING, absent, angleDelta, type Enemy, type GameEvent, type World } from '../sim/world.ts'
 import { Actor, ClipLibrary, type Body } from './actor.ts'
 import type { Assets } from './assets.ts'
 import { TORCH_Y, buildDungeon } from './dungeon.ts'
-import { BOLT_LIGHT, Effects, FIRE_LIGHT, RUNE_LIGHT, orbLight, makeFireballMesh, makeMeteorMesh, makeOrbMesh } from './effects.ts'
+import { ACID_LIGHT, makeAcidMesh, BOLT_LIGHT, Effects, FIRE_LIGHT, RUNE_LIGHT, orbLight, makeFireballMesh, makeMeteorMesh, makeOrbMesh } from './effects.ts'
 import { GOBLIN_SCALE } from './goblin.ts'
 import { buildJungleView } from './jungle.ts'
 import { MANA_LIGHT, PORTAL_LIGHT, ForceField, PortalView, makeCrystal, makeObelisk, wear } from './magic.ts'
 import { adoptModel, withVision } from './materials.ts'
 import { REPTILE_SCALE } from './reptile.ts'
+import { Spider, Spitter, Xeno } from './aliens.ts'
+import { buildShipView, makeSpaceChest, makeVentEyes, makeVentGrate, type Flicker } from './ship.ts'
 import { Snake } from './snake.ts'
-import { VisionMap, type LightSpec } from './vision.ts'
+import { VisionMap, brokenLight, type LightSpec } from './vision.ts'
 
 const PITCH = THREE.MathUtils.degToRad(50)
 const DISTANCE = 36
@@ -28,18 +30,30 @@ const PLAYER_GLOW = new THREE.Color(1, 0.86, 0.68)
 const BAR_BACK = new THREE.MeshBasicMaterial({ color: 0x120806, depthTest: false, transparent: true })
 const BAR_FILL = new THREE.MeshBasicMaterial({ color: 0xc8321e, depthTest: false, transparent: true })
 
+/** Имена движений у существ, которых мы гнём сами. */
+const MADE = { idle: 'idle', walk: 'walk', run: 'run', attack: 'attack', hit: 'hit', death: 'death' }
 /** Какие анимации за что отвечают; hitAt — доля клипа удара, на которой оружие достигает цели. */
 const ANIMS = {
   skeleton: { idle: 'Idle_Combat', walk: 'Walking_D_Skeletons', run: 'Running_A', attack: '1H_Melee_Attack_Slice_Diagonal', hit: 'Hit_A', death: 'Death_C_Skeletons', hitAt: 0.46, barY: 2.35 },
   goblin: { idle: '2H_Melee_Idle', walk: 'Walking_A', run: 'Running_B', attack: '2H_Melee_Attack_Chop', hit: 'Hit_A', death: 'Death_A', hitAt: 0.45, barY: 3.1 },
   reptile: { idle: '2H_Melee_Idle', walk: 'Walking_A', run: 'Running_B', attack: '2H_Melee_Attack_Stab', hit: 'Hit_A', death: 'Death_B', hitAt: 0.42, barY: 3 },
   snake: { idle: 'idle', walk: 'walk', run: 'run', attack: 'attack', hit: 'hit', death: 'death', hitAt: 0.48, barY: 1.8 },
+  spider: { ...MADE, hitAt: 0.45, barY: 1.7 },
+  xeno: { ...MADE, hitAt: 0.42, barY: 2.6 },
+  spitter: { ...MADE, hitAt: 0.52, barY: 3 },
 }
 /** Общий свет уровня: в подземелье холодный полумрак, в джунглях тёплое солнце сквозь листву. */
 const MOOD: Record<LevelId, { sky: number; ground: number; fill: number; sun: number; power: number }> = {
   dungeon: { sky: 0x98a2c4, ground: 0x3a2f28, fill: 0.6, sun: 0xb9c4ff, power: 0.55 },
   jungle: { sky: 0xb9dcae, ground: 0x35401f, fill: 1, sun: 0xffe0a3, power: 1.25 },
+  ship: { sky: 0x7d979c, ground: 0x1c1416, fill: 0.17, sun: 0x9fb8bc, power: 0.13 },
 }
+
+/** Модели с готовыми записями движений; остальные существа собраны из фигур. */
+type Recorded = 'skeleton' | 'goblin' | 'reptile'
+const CREATURES: Record<Exclude<EnemyKind, Recorded>, () => Body> = { snake: () => new Snake(), spider: () => new Spider(), xeno: () => new Xeno(), spitter: () => new Spitter() }
+const isRecorded = (kind: EnemyKind): kind is Recorded => !(kind in CREATURES)
+const SCALE: Record<EnemyKind, number> = { skeleton: SMALL, goblin: GOBLIN_SCALE, reptile: REPTILE_SCALE, snake: SMALL, spider: 0.74, xeno: 1.42, spitter: 1.24 }
 
 interface EnemyView {
   actor: Body; mats: { m: THREE.MeshLambertMaterial; base: THREE.Color; k: number }[]
@@ -61,12 +75,15 @@ export class GameView {
   private assets: Assets
   private mage!: Actor
   private mageLib: ClipLibrary
-  private libs: Record<Exclude<EnemyKind, 'snake'>, ClipLibrary>
+  private libs: Record<Recorded, ClipLibrary>
   private world!: World
   private enemies = new Map<number, EnemyView>()
   private balls = new Map<number, THREE.Object3D>()
   private meteors = new Map<number, ReturnType<typeof makeMeteorMesh>>()
   private chests = new Map<number, THREE.Object3D>()
+  private spits = new Map<number, THREE.Object3D>()
+  /** Решётки шахт; v — скорость выбитой решётки. */
+  private grates: { mesh: THREE.Object3D; eyes: THREE.Object3D; v: THREE.Vector3 | null }[] = []
   private orbs = new Map<number, THREE.Object3D>()
   private crystals: (ReturnType<typeof makeCrystal> & { x: number; z: number })[] = []
   private obelisks: (ReturnType<typeof makeObelisk> & { x: number; z: number; k: number })[] = []
@@ -108,7 +125,7 @@ export class GameView {
     this.scene.add(this.sun, this.sun.target)
 
     this.mageLib = new ClipLibrary(assets.mage, ['Idle', 'Running_A', 'Walking_Backwards', 'Running_Strafe_Left', 'Running_Strafe_Right', 'Spellcast_Shoot', 'Spellcast_Raise', '2H_Ranged_Aiming', 'Hit_A', 'Death_A'])
-    const clips = (k: Exclude<EnemyKind, 'snake'>) => { const a = ANIMS[k]; return [...new Set([a.idle, a.walk, a.run, a.attack, a.hit, a.death])] }
+    const clips = (k: Recorded) => { const a = ANIMS[k]; return [...new Set([a.idle, a.walk, a.run, a.attack, a.hit, a.death])] }
     this.libs = { skeleton: new ClipLibrary(assets.skeleton, clips('skeleton')), goblin: new ClipLibrary(assets.goblin, clips('goblin')), reptile: new ClipLibrary(assets.reptile, clips('reptile')) }
 
     const target = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 })
@@ -147,12 +164,14 @@ export class GameView {
     if (!place) {
       const torch = new THREE.Color(1, 0.52, 0.2)
       place = {
-        group: level.id === 'jungle' ? buildJungleView(level) : buildDungeon(level, this.assets),
+        group: { dungeon: () => buildDungeon(level, this.assets), jungle: () => buildJungleView(level), ship: () => buildShipView(level) }[level.id](),
         vision: new VisionMap(level.grid, [
           ...level.torches.map((t) => ({ x: t.lx, z: t.lz, color: torch, intensity: 2.4, radius: 21 })),
-          ...level.lamps.map((l) => ({ ...l, color: new THREE.Color(l.color), steady: true })),
+          ...level.lamps.filter((l) => l.intensity > 0).map((l) => ({ ...l, color: new THREE.Color(l.color), steady: true })),
         ]),
       }
+      // На корабле темнота начинается ближе.
+      if (level.id === 'ship') place.vision.sightRadius = 31
       this.places.set(level.id, place)
     }
     if (this.place !== place.group) {
@@ -188,7 +207,19 @@ export class GameView {
     this.enter(world.level)
     for (const m of this.meteors.values()) this.scene.remove(m.rock, m.mark)
     this.meteors.clear()
-    for (const set of [this.balls, this.chests, this.orbs]) {
+    for (const g of this.grates) this.scene.remove(g.mesh, g.eyes)
+    this.grates = world.level.vents.map((v) => {
+      const mesh = makeVentGrate()
+      mesh.position.set(v.x, 0, v.z)
+      mesh.rotation.y = v.rot
+      const eyes = makeVentEyes()
+      eyes.position.copy(mesh.position)
+      eyes.rotation.y = v.rot
+      eyes.visible = false
+      this.scene.add(mesh, eyes)
+      return { mesh, eyes, v: null }
+    })
+    for (const set of [this.balls, this.chests, this.orbs, this.spits]) {
       for (const o of set.values()) this.scene.remove(o)
       set.clear()
     }
@@ -220,8 +251,8 @@ export class GameView {
   }
 
   private makeEnemy(kind: EnemyKind): EnemyView {
-    const actor: Body = kind === 'snake' ? new Snake() : new Actor(this.assets[kind].scene, this.libs[kind])
-    actor.root.scale.setScalar(kind === 'goblin' ? GOBLIN_SCALE : kind === 'reptile' ? REPTILE_SCALE : SMALL)
+    const actor: Body = isRecorded(kind) ? new Actor(this.assets[kind].scene, this.libs[kind]) : CREATURES[kind]()
+    actor.root.scale.setScalar(SCALE[kind])
     adoptModel(actor.root, 'actor')
     const mats = new Set<THREE.MeshLambertMaterial>()
     actor.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) mats.add((o as THREE.Mesh).material as THREE.MeshLambertMaterial) })
@@ -309,7 +340,15 @@ export class GameView {
         this.effects.meteor(ev.x, ev.z, this.world.spells.meteor.radius)
         this.shake = 0.95
       } else if (ev.type === 'chestHit' || ev.type === 'chestBreak') {
-        this.effects.splinters(ev.x, ev.z)
+        this.effects.splinters(ev.x, ev.z, this.world.level.id === 'ship')
+      } else if (ev.type === 'acidHit') {
+        this.effects.acid(ev.x, AIM_Y, ev.z)
+      } else if (ev.type === 'ventBurst') {
+        const { rot } = this.world.level.vents[ev.index], sin = Math.sin(rot), cos = Math.cos(rot), side = Math.random() - 0.5
+        this.grates[ev.index].v = new THREE.Vector3(sin * 7 + cos * side * 4, 4, cos * 7 - sin * side * 4)
+        for (let i = 0; i < 24; i++) this.effects.steam(ev.x, ev.z, sin, cos, 4)
+        this.shake = Math.max(this.shake, 0.3)
+        this.vision.surge = 0.9
       } else if (ev.type === 'orbEaten') {
         this.effects.absorb(p.x, p.z, ev.kind)
       } else if (ev.type === 'playerHit') {
@@ -339,7 +378,8 @@ export class GameView {
     this.updateCamera(dt, px, pz, pointer, zoom)
     for (const e of this.world.enemies) this.updateEnemy(e, this.enemies.get(e.id)!, dt, alpha)
     const lights = this.updateBalls(dt, alpha)
-    lights.push({ x: px, z: pz, color: PLAYER_GLOW, intensity: 0.75, radius: 13 }, ...this.updateFlame(dt), ...this.updateMeteors(), ...this.updateLoot(), ...this.updateMagic(dt, px, pz), ...this.effects.lights())
+    const gloom = this.world.level.id === 'ship'
+    lights.push({ x: px, z: pz, color: PLAYER_GLOW, intensity: gloom ? 0.6 : 0.75, radius: gloom ? 11.5 : 13 }, ...this.updateFlame(dt), ...this.updateSpits(alpha), ...this.updateMeteors(), ...this.updateLoot(), ...this.updateMagic(dt, px, pz), ...this.effects.lights())
 
     this.torchClock += dt
     if (this.torchClock > 0.05) {
@@ -350,6 +390,8 @@ export class GameView {
         if (Math.hypot(t.x - px, t.z - pz) < 30) this.effects.torch(t.x + (t.lx - t.x) * 0.52, TORCH_Y + 0.55, t.z + (t.lz - t.z) * 0.52)
       }
     }
+    this.updateGrates(dt, px, pz)
+    this.updateLamps(dt, px, pz)
     this.effects.update(dt)
     this.vision.update(this.renderer, px, pz, this.time, lights)
     this.composer.render(dt)
@@ -414,16 +456,21 @@ export class GameView {
     if (dead) v.deadFor += dt
     // Полностью скрытых не рисуем: точную границу тени обрезает шейдер.
     const los = (ox: number, oz: number) => level.grid.lineOfSight(p.x, p.z, x + ox, z + oz)
-    root.visible = !(T.loot && v.deadFor > 1.3) && Math.hypot(x - p.x, z - p.z) < 40 && (los(0, 0) || los(1, 0) || los(-1, 0) || los(0, 1) || los(0, -1))
+    root.visible = e.state !== 'hidden' && !(T.loot && v.deadFor > 1.3) && Math.hypot(x - p.x, z - p.z) < 40 && (los(0, 0) || los(1, 0) || los(-1, 0) || los(0, 1) || los(0, -1))
     // Тело гоблина уходит под пол, уступая место сундуку.
-    root.position.set(x, T.loot ? -Math.max(0, v.deadFor - 0.45) * 2 : 0, z)
+    // Прыжок летит дугой.
+    const arc = e.state === 'leap' ? Math.sin(Math.PI * Math.min(1, Math.max(0, 1 - e.timer / e.span))) * (0.5 + e.span * 1.6) : 0
+    root.position.set(x, arc + (T.loot ? -Math.max(0, v.deadFor - 0.45) * 2 : 0), z)
     root.rotation.y = e.rot
 
     if (!dead) {
       let name = v.anim, speed = 1
-      if (e.state === 'chase') { name = a.run; speed = e.burn > 0 ? 0.6 : 1.05 }
+      if (e.state === 'chase' || e.state === 'stalk') { name = a.run; speed = e.burn > 0 ? 0.6 : 1.05 }
       else if (e.state === 'wander') name = a.walk
-      else if (e.state === 'idle' || e.state === 'notice') name = a.idle
+      else if (e.state === 'crouch' || e.state === 'leap') name = e.state
+      else if (e.state === 'idle' || e.state === 'notice' || e.state === 'lurk' || (e.kind === 'xeno' && e.state === 'recover' && v.anim === 'leap')) name = a.idle
+      // Жирный переваливается с ноги на ногу и между плевками.
+      else if (e.kind === 'spitter' && e.state === 'recover' && e.timer < T.recover - 0.35) name = a.walk
       if (name !== v.anim || e.state === 'chase') { v.actor.play(name, { speed }); v.anim = name }
     }
     // Скрытых убираем из сцены совсем: иначе движок каждый кадр пересчитывает кости всей толпы.
@@ -435,7 +482,7 @@ export class GameView {
       v.flash = Math.max(0, v.flash - dt * 6)
       for (const { m, base, k } of v.mats) { m.emissive.copy(base).lerp(v.tint, v.flash * 0.8); m.emissiveIntensity = k + v.flash * 1.2 }
     }
-    v.bar.visible = !dead && e.hp < T.hp && level.grid.lineOfSight(p.x, p.z, x, z)
+    v.bar.visible = !absent(e) && e.hp < T.hp && level.grid.lineOfSight(p.x, p.z, x, z)
     if (v.bar.visible) {
       const f = e.hp / T.hp
       v.bar.position.set(x, a.barY, z)
@@ -466,7 +513,7 @@ export class GameView {
     this.crystals.forEach((c, i) => {
       const k = crystals[i].charge / TUNING.crystal.charge, pulse = i === draining ? 0.75 + 0.5 * Math.sin(this.time * 22) : 1 + 0.12 * Math.sin(this.time * 2 + i)
       c.glow(k * pulse)
-      if (Math.hypot(c.x - px, c.z - pz) < 36) lights.push({ x: c.x, z: c.z, color: MANA_LIGHT, intensity: 0.25 + 1.7 * k * pulse, radius: 9 })
+      if (Math.hypot(c.x - px, c.z - pz) < 36) lights.push({ x: c.x, z: c.z, color: MANA_LIGHT, intensity: (0.25 + 1.7 * k * pulse) * (level.id === 'ship' ? 0.5 : 1), radius: 9 })
     })
     this.obelisks.forEach((o, i) => {
       const { used } = this.world.obelisks[i]
@@ -518,7 +565,7 @@ export class GameView {
     for (const c of chests) {
       let o = this.chests.get(c.id)
       if (!o) {
-        o = this.assets.props.get('chest_gold')!.clone()
+        o = this.world.level.id === 'ship' ? makeSpaceChest() : this.assets.props.get('chest_gold')!.clone()
         o.position.set(c.x, 0, c.z)
         o.rotation.y = this.yaw
         this.chests.set(c.id, o)
@@ -541,6 +588,49 @@ export class GameView {
     }
     for (const [id, o] of this.orbs) if (!orbs.some((b) => b.id === id)) { this.scene.remove(o); this.orbs.delete(id) }
     return orbs.map((b) => ({ x: b.x, z: b.z, color: orbLight(b.kind), intensity: 1.5 + Math.sin(this.time * 6) * 0.2, radius: 8 }))
+  }
+
+  private updateSpits(alpha: number): LightSpec[] {
+    const { spits } = this.world, lights: LightSpec[] = []
+    for (const s of spits) {
+      let o = this.spits.get(s.id)
+      if (!o) { o = makeAcidMesh(); this.spits.set(s.id, o); this.scene.add(o) }
+      const x = s.px + (s.x - s.px) * alpha, z = s.pz + (s.z - s.pz) * alpha
+      o.position.set(x, AIM_Y, z)
+      o.rotation.set(this.time * 7, this.time * 5, 0)
+      o.scale.setScalar(1 + Math.sin(this.time * 30 + s.id) * 0.12)
+      this.effects.acidTrail(x, AIM_Y, z)
+      lights.push({ x, z, color: ACID_LIGHT, intensity: 1.8, radius: 8 })
+    }
+    for (const [id, o] of this.spits) if (!spits.some((s) => s.id === id)) { this.scene.remove(o); this.spits.delete(id) }
+    return lights
+  }
+
+  /** Из целых шахт сочится пар, а выбитые решётки отлетают и остаются на полу. */
+  private updateGrates(dt: number, px: number, pz: number) {
+    const lairs = new Set(this.world.enemies.filter((e) => e.state === 'hidden').map((e) => e.vent))
+    this.grates.forEach(({ mesh, eyes, v }, i) => {
+      const { x, z, rot } = this.world.level.vents[i], o = mesh.position
+      // Из обитаемой шахты изредка кто-то смотрит.
+      eyes.visible = lairs.has(i) && Math.sin(this.time * 0.7 + i * 2.1) > 0.45 && Math.sin(this.time * 2.9 + i) > -0.9 && Math.hypot(x - px, z - pz) < 24
+      if (!v) { if (Math.random() < dt * 5 && Math.hypot(x - px, z - pz) < 26) this.effects.steam(x, z, Math.sin(rot), Math.cos(rot)); return }
+      if (v.lengthSq() === 0) return
+      o.addScaledVector(v, dt)
+      v.y -= 22 * dt
+      mesh.rotation.x = Math.min(Math.PI / 2, mesh.rotation.x + dt * 6)
+      // Дальше стены не улетит.
+      if (this.world.level.grid.lineOfSight(x + Math.sin(rot) * 0.5, z + Math.cos(rot) * 0.5, o.x, o.z)) { if (o.y < 0.02 && v.y < 0) { o.y = 0.02; mesh.rotation.x = Math.PI / 2; v.set(0, 0, 0) } } else { v.x = 0; v.z = 0; if (o.y < 0.02) v.set(0, 0, 0) }
+    })
+  }
+
+  /** Неисправные лампы: трубка гаснет и вспыхивает вместе со светом, иногда искрит. */
+  private updateLamps(dt: number, px: number, pz: number) {
+    this.vision.surge = Math.max(0, this.vision.surge - dt)
+    for (const { mesh, lamp } of (this.place?.userData.flicker ?? []) as Flicker[]) {
+      const on = brokenLight(this.time, lamp) > 0.5
+      if (on && !mesh.visible && Math.random() < 0.06 && Math.hypot(lamp.x - px, lamp.z - pz) < 26) this.effects.short(lamp.x, 2.2, lamp.z)
+      mesh.visible = on
+    }
   }
 
   private updateBalls(dt: number, alpha: number): LightSpec[] {

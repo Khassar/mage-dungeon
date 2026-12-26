@@ -18,8 +18,11 @@ const VOICE: Record<EnemyKind, { notice: Sound; hit: Sound; death: Sound }> = {
   goblin: { notice: 'goblin_growl', hit: 'goblin_hit', death: 'goblin_death' },
   reptile: { notice: 'reptile_growl', hit: 'reptile_hit', death: 'reptile_death' },
   snake: { notice: 'snake_hiss', hit: 'reptile_hit', death: 'snake_death' },
+  spider: { notice: 'spider', hit: 'xeno_hit', death: 'spider_death' },
+  xeno: { notice: 'xeno_screech', hit: 'xeno_hit', death: 'xeno_death' },
+  spitter: { notice: 'spitter_growl', hit: 'xeno_hit', death: 'xeno_death' },
 }
-const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle' }
+const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship' }
 
 async function main() {
   const canvas = $('view') as HTMLCanvasElement
@@ -43,6 +46,8 @@ async function main() {
     entry = world.carry
     view.setWorld(world)
     sfx.setBackground(BACKGROUND[id])
+    sfx.sustain('heartbeat', false, 0.8)
+    document.body.dataset.level = id
     hurt = 0
     hud.hideCard()
     hud.closeChoice()
@@ -89,6 +94,7 @@ async function main() {
     if (walked > 2.9) { walked = 0; sfx.play('step', { pitch: 0.12 }) }
     sfx.sustain('flame', p.channel)
     sfx.sustain('crystal', world.draining >= 0, 0.25)
+    const crate = world.level.id === 'ship' ? 'container' : 'chest_break'
     for (const ev of events) {
       const at = 'id' in ev ? world.enemies.find((e) => e.id === ev.id) : undefined
       const pos = at ? { x: at.x, z: at.z } : 'x' in ev ? { x: ev.x, z: ev.z } : {}
@@ -99,13 +105,17 @@ async function main() {
         case 'enemyNotice': sfx.play(voice.notice, { ...pos, pitch: 0.14 }); break
         case 'enemyHit': sfx.play(voice.hit, { ...pos, pitch: 0.1 }); break
         case 'enemyDead': sfx.play(voice.death, pos); break
-        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
+        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' ? undefined : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
         case 'playerHit': sfx.play('hurt'); break
+        case 'ventBurst': sfx.play('vent', pos); break
+        case 'leap': sfx.play('swing', { ...pos, volume: 1.3 }); break
+        case 'spit': sfx.play('spit', { ...pos, pitch: 0.12 }); break
+        case 'acidHit': sfx.play('acid', { ...pos, pitch: 0.12 }); break
         case 'playerDead': sfx.play('defeat', { pitch: 0 }); break
         case 'meteorCast': sfx.play('meteor_fall', pos); break
         case 'meteorLand': sfx.play('meteor_hit', pos); break
-        case 'chestHit': sfx.play('chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
-        case 'chestBreak': sfx.play('chest_break', pos); break
+        case 'chestHit': sfx.play(crate, { ...pos, volume: 0.35, pitch: 0.2 }); break
+        case 'chestBreak': sfx.play(crate, pos); break
         case 'orbEaten': sfx.play('power_up'); break
         case 'upgrade': sfx.play('reward', { pitch: 0 }); break
         case 'lightning': sfx.play('lightning', { pitch: 0.1 }); break
@@ -120,9 +130,28 @@ async function main() {
     }
   }
 
+  /** Звуки, которые держат в напряжении на корабле: сердце, вой вдалеке, возня в шахтах, треск ламп. */
+  let moan = 9, crawl = 4, buzz = 3
+  const dread = (dt: number) => {
+    const { player: p, level, enemies } = world, ship = level.id === 'ship' && !world.won && !p.dead
+    const near = (o: { x: number; z: number }, d: number) => Math.hypot(o.x - p.x, o.z - p.z) < d
+    // Сердце колотится, когда ксеноморф вышел на охоту и он рядом, — даже если его ещё не видно.
+    sfx.sustain('heartbeat', ship && (p.hp < 35 || enemies.some((e) => e.kind === 'xeno' && e.awake && e.state !== 'dead' && near(e, 24))), 0.8)
+    if (!ship) return
+    moan -= dt; crawl -= dt; buzz -= dt
+    if (moan < 0) { const a = Math.random() * 6.3; moan = 16 + Math.random() * 18; sfx.play('moan', { x: p.x + Math.sin(a) * 16, z: p.z + Math.cos(a) * 16, pitch: 0.15 }) }
+    if (crawl < 0) {
+      crawl = 7 + Math.random() * 9
+      const lairs = enemies.filter((e) => e.state === 'hidden' && near(e, 26))
+      if (lairs.length) sfx.play('crawl', { ...level.vents[lairs[Math.floor(Math.random() * lairs.length)].vent], pitch: 0.12 })
+    }
+    if (buzz < 0) { buzz = 3 + Math.random() * 6; const l = level.lamps.find((q) => q.broken && near(q, 18)); if (l) sfx.play('buzz', { x: l.x, z: l.z, pitch: 0.1 }) }
+  }
+
   const openObelisk = (index: number) => {
     sfx.sustain('flame', false)
     sfx.sustain('crystal', false, 0.25)
+    sfx.sustain('heartbeat', false, 0.8)
     hud.choose(world, (id) => {
       controls.forget()
       if (id) world.upgrade(index, id)
@@ -142,7 +171,7 @@ async function main() {
         case 'obeliskBusy': hud.toast('Обелиск откроется, когда рядом не будет врагов'); break
         case 'obelisk': openObelisk(e.index); break
         case 'upgrade': hud.toast(`${spellName(e.spell)}: уровень ${world.player.levels[e.spell]}`); break
-        case 'reward': hud.reward(e.item, e.fresh, world.level.name, !world.level.next); break
+        case 'reward': hud.reward(e.item, e.fresh, world.level.cleared, !world.level.next); break
         case 'portalEnter': goTo(e.to); break
       }
     }
@@ -156,6 +185,7 @@ async function main() {
     world.events = []
     view.handle(events)
     sounds(events)
+    dread(dt)
     messages(events)
   }
 

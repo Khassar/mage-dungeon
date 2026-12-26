@@ -1,8 +1,7 @@
 import { CELL } from './sim/grid.ts'
 import type { World } from './sim/world.ts'
 
-type Mode = 'small' | 'large' | 'off'
-const NEXT: Record<Mode, Mode> = { small: 'large', large: 'off', off: 'small' }
+type Mode = 'small' | 'large'
 /** Наклон карты такой же, как у камеры: направления на карте и на экране совпадают. */
 const TILT = Math.sin((50 * Math.PI) / 180)
 
@@ -23,7 +22,7 @@ export class Minimap {
     canvas.className = this.mode
   }
 
-  toggle() { this.mode = NEXT[this.mode]; this.canvas.className = this.mode }
+  toggle() { this.mode = this.mode === 'small' ? 'large' : 'small'; this.canvas.className = this.mode }
 
   /** Контуры в клетках: пол, стены вокруг него и граница, за которой герой ещё не был. */
   private rebuild(world: World) {
@@ -45,8 +44,22 @@ export class Minimap {
     }
   }
 
+  /** Масштаб большой карты и место героя на ней: всё разведанное целиком помещается на экран. */
+  private fit(world: World, yaw: number, w: number, h: number) {
+    const c = Math.cos(yaw), s = Math.sin(yaw), { grid } = world.level, px = world.player.x / CELL, pz = world.player.z / CELL
+    let left = 0, right = 0, top = 0, bottom = 0
+    for (const q of world.seen) {
+      const dx = (q % grid.w) + 0.5 - px, dz = Math.floor(q / grid.w) + 0.5 - pz, x = dx * c - dz * s, y = (dx * s + dz * c) * TILT
+      left = Math.min(left, x - 1); right = Math.max(right, x + 1); top = Math.min(top, y - 1); bottom = Math.max(bottom, y + 1)
+    }
+    // Снизу оставляем место под панель умений.
+    const side = 30, up = 30, down = h - 90
+    const k = Math.min(11, (w - side * 2) / (right - left), (down - up) / (bottom - top))
+    const place = (mid: number, lo: number, hi: number, a: number, b: number) => Math.max(a - lo * k, Math.min(b - hi * k, mid))
+    return { k, cx: place(w / 2, left, right, side, w - side), cy: place(h / 2, top, bottom, up, down) }
+  }
+
   draw(world: World, yaw: number) {
-    if (this.mode === 'off') return
     if (world !== this.world || world.seen.length !== this.drawn) this.rebuild(world)
     const { canvas, g } = this, large = this.mode === 'large', dpr = Math.min(devicePixelRatio, 2)
     const w = canvas.clientWidth, h = canvas.clientHeight
@@ -54,10 +67,11 @@ export class Minimap {
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
     g.clearRect(0, 0, w, h)
 
-    // Герой всегда в центре, «вверх» на карте — это вверх на экране.
-    const k = large ? 11 : 5, c = Math.cos(yaw) * k, s = Math.sin(yaw) * k, { player: p, level } = world
-    const px = p.x / CELL, pz = p.z / CELL
-    const view = new DOMMatrix([c, s * TILT, -s, c * TILT, w / 2 - px * c + pz * s, h / 2 - (px * s + pz * c) * TILT])
+    // Герой в центре, «вверх» на карте — это вверх на экране.
+    const { player: p, level } = world, px = p.x / CELL, pz = p.z / CELL
+    const { k, cx, cy } = large ? this.fit(world, yaw, w, h) : { k: 5, cx: w / 2, cy: h / 2 }
+    const c = Math.cos(yaw) * k, s = Math.sin(yaw) * k
+    const view = new DOMMatrix([c, s * TILT, -s, c * TILT, cx - px * c + pz * s, cy - (px * s + pz * c) * TILT])
     const shape = (path: Path2D) => { const q = new Path2D(); q.addPath(path, view); return q }
     g.fillStyle = large ? 'rgb(170 120 60 / .26)' : 'rgb(150 110 60 / .3)'
     g.fill(shape(this.floor))
@@ -89,7 +103,7 @@ export class Minimap {
 
     // Стрелка героя показывает, куда он смотрит.
     const fx = Math.sin(p.rot), fz = Math.cos(p.rot), dx = (fx * c - fz * s) / k, dy = ((fx * s + fz * c) / k) * TILT, l = Math.hypot(dx, dy)
-    const r = large ? 9 : 6, ux = (dx / l) * r, uy = (dy / l) * r, x = w / 2, y = h / 2
+    const r = large ? 9 : 6, ux = (dx / l) * r, uy = (dy / l) * r, x = cx, y = cy
     g.beginPath()
     g.moveTo(x + ux, y + uy)
     g.lineTo(x - ux * 0.7 - uy * 0.65, y - uy * 0.7 + ux * 0.65)

@@ -4,6 +4,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
   cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none' stroke-linecap='round'><g stroke='black' stroke-width='4' opacity='.6'><circle cx='16' cy='16' r='8'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6'/></g><g stroke='%23ffb45a' stroke-width='2'><circle cx='16' cy='16' r='8'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6'/></g></svg>") 16 16, crosshair; }
 #vignette, #hurt, #hud, #screen, #fade { position: fixed; inset: 0; pointer-events: none; }
 #vignette { background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 4 / .6)); }
+/* На корабле темнота подступает к краям экрана. */
+[data-level='ship'] #vignette { background: radial-gradient(ellipse at center, transparent 34%, rgb(3 2 4 / .55) 72%, rgb(4 0 1 / .88)); }
 #hurt { background: radial-gradient(ellipse at center, transparent 45%, rgb(170 10 0 / .75)); opacity: 0; }
 #bars { position: absolute; left: 24px; bottom: 22px; width: 260px; display: grid; gap: 6px; }
 .bar { position: relative; height: 24px; background: #150c0a; border: 2px solid #6b5337; border-radius: 4px; overflow: hidden; }
@@ -59,7 +61,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #map.small { top: 76px; right: 24px; width: 216px; height: 176px; background: rgb(8 5 10 / .55); border: 2px solid #6b5337; border-radius: 6px; }
 /* Большая карта лежит поверх игры, но под полосками и умениями. */
 #map.large { inset: 0; z-index: -1; width: 100%; height: 100%; background: rgb(5 3 10 / .5); }
-#map.off { display: none; }
 /* Карточка награды занимает то же место. */
 #map.small:has(+ #card.on) { visibility: hidden; }
 #toast { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); font-size: 18px; color: #ffb45a; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity .4s; }

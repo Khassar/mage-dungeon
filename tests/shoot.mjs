@@ -45,6 +45,7 @@ const SCENES = {
   jungleob: `G.start('jungle'); G.world.enemies.length = 1; const o = G.world.obelisks[0]; stand(o.x + 4, o.z + 3); G.run(1, 40)`,
   map: `G.world.enemies.length = 1; for (const [x, z] of [[24, 111], [48, 110], [68, 106], [68, 86], [70, 66], [50, 62], [24, 84]]) { stand(x, z); G.run(0.15) } stand(30, 80, { rot: 2 }); G.run(0.5, 10)`,
   bigmap: `G.world.enemies.length = 1; for (const [x, z] of [[24, 111], [48, 110], [68, 106], [68, 86], [70, 66], [50, 62], [24, 84], [90, 106], [110, 106], [120, 80], [120, 60]]) { stand(x, z); G.run(0.15) } stand(74, 62); key('Tab'); G.run(0.5, 10)`,
+  fullmap: `G.start('ship'); const w = G.world, g = w.level.grid; w.enemies.length = 1; for (let c = 0; c < g.w * g.h; c++) if (!w.level.blocked[c] && !w.explored[c]) { w.explored[c] = 1; w.seen.push(c) } key('Tab'); G.run(0.3, 5)`,
   junglemap: `G.start('jungle'); G.world.enemies.length = 1; const r = G.world.level.rooms; for (const i of [5, 2, 0, 1]) { stand((r[i].x + r[i].w / 2) * 2, (r[i].z + r[i].h / 2) * 2 + 3); G.run(0.15) } key('Tab'); G.run(0.5, 10)`,
   portal: `G.world.enemies.forEach((e) => { e.state = 'dead' }); G.run(3.4, 40)`,
   storage: 'stand(66, 106); G.run(0.5, 2)',
@@ -57,6 +58,17 @@ const SCENES = {
   // Крупный план: рост врагов рядом с героем.
   zoo: `foes([['skeleton', -2, 1.5], ['goblin', 1.8, 1.8]]); const w = G.world; w.step = () => {}; w.enemies.forEach((e) => { e.state = 'idle'; e.rot = 0.8 }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
   zoo2: `G.start('jungle'); foes([['snake', -2, 1.5], ['reptile', 1.8, 1.8]]); const w = G.world; w.step = () => {}; w.enemies.forEach((e) => { e.state = 'idle'; e.rot = 0.8 }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
+  ship: `G.start('ship'); G.run(0.6, 6)`,
+  shipzoo: `G.start('ship'); foes([['spider', -2.6, 1], ['xeno', 0.4, 2.8], ['spitter', 2.6, -1.4]]); const w = G.world; w.step = () => {}; w.enemies.forEach((e) => { e.state = 'idle'; e.rot = 0.8 }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
+  shipleap: `G.start('ship'); foes([['xeno', 5, 1], ['xeno', -4, 3], ['xeno', 1, -5]]); const w = G.world; w.step = () => {}; ['crouch', 'leap', 'chase'].forEach((s, i) => Object.assign(w.enemies[i], { state: s, rot: 0.5 + i, span: 0.4, timer: 0.2 })); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 30)`,
+  shipvent: `G.start('ship'); const w = G.world, e = w.enemies.find((q) => q.state === 'hidden'), v = w.level.vents[e.vent]; w.enemies = w.enemies.filter((q) => q === e); stand(v.x + Math.sin(v.rot) * 7, v.z + Math.cos(v.rot) * 7); let t = 0; while (e.state !== 'leap' && t++ < 200) G.run(1 / 60); G.run(0.12, 4)`,
+  shipgrate: `G.start('ship'); const w = G.world, e = w.enemies.filter((q) => q.state === 'hidden')[3], v = w.level.vents[e.vent]; w.enemies = w.enemies.filter((q) => q === e || q.kind === 'spider'); stand(v.x + Math.sin(v.rot) * 7, v.z + Math.cos(v.rot) * 7); G.run(1.6, 40)`,
+  shipwin: `G.start('ship'); G.world.enemies.forEach((e) => { e.state = 'dead' }); G.run(1, 10)`,
+  assault: `const w = G.world, e = w.enemies[60], g = w.level.grid; let a = 0; while (a < 6.3 && !g.lineOfSight(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13, e.x, e.z)) a += 0.26; stand(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13); w.alertNear(e); e.state = 'chase'; G.run(1.7, 30)`,
+  shipassault: `G.start('ship'); const w = G.world, e = w.enemies[60], g = w.level.grid; let a = 0; while (a < 6.3 && !g.lineOfSight(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13, e.x, e.z)) a += 0.26; stand(e.x + Math.sin(a) * 13, e.z + Math.cos(a) * 13); w.alertNear(e); e.state = 'chase'; G.run(1.7, 30)`,
+  shipacid: `G.start('ship'); const o = G.world.obelisks[0]; stand(o.x + 4, o.z + 3); foes([...ring('spitter', 3, 7, 0.4), ...ring('spider', 9, 5)]); G.run(1.1, 30)`,
+  shipchest: `G.start('ship'); foes([['spitter', 3, 2], ['spider', -4, 20]]); G.world.hurtEnemy(G.world.enemies[0], 999, 0, 0); G.run(2.4, 40)`,
+  shiproom: `G.start('ship'); G.start('ship', { ...G.world.carry, armor: 0.1, items: [G.world.level.reward] }); G.world.enemies.length = 1; const r = G.world.level.rooms[4]; stand((r.x + r.w / 2) * 2, (r.z + r.h / 2) * 2 + 4); for (let i = 0; i < 2; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(0.6, 10)`,
   swarm: `G.start('jungle'); foes([...ring('snake', 26, 7), ...ring('reptile', 5, 6)]); G.run(0.5, 24); G.world.castMeteor({ aimX: G.world.player.x + 5, aimZ: G.world.player.z }); G.run(1.2, 30)`,
 }
 const names = process.argv.slice(2)

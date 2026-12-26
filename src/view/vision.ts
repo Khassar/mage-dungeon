@@ -9,7 +9,7 @@ const MAX_MAP = 2048
 const SIGHT_PEN = 1.9
 const LIGHT_PEN = 0.05
 
-export interface LightSpec { x: number; z: number; color: THREE.Color; intensity: number; radius: number; steady?: boolean }
+export interface LightSpec { x: number; z: number; color: THREE.Color; intensity: number; radius: number; steady?: boolean; blink?: boolean; broken?: boolean }
 
 /** Общие для всех материалов сцены данные о видимости и свете. */
 export const visionUniforms = {
@@ -90,6 +90,14 @@ class LightFan extends Fan {
   }
 }
 
+/** Яркость неисправной лампы: то долго темно, то судорожная дрожь, то ненадолго ровный свет. */
+export function brokenLight(time: number, l: { x: number; z: number }): number {
+  const seed = l.x * 1.7 + l.z * 2.3, slow = Math.sin(time * 0.9 + seed) + Math.sin(time * 0.37 + seed * 2)
+  if (slow < -0.35) return 0.04
+  if (slow > 0.75) return 0.9
+  return Math.sin(time * 23 + seed) + Math.sin(time * 37 + seed * 3) > 0.1 ? 0.85 : 0.08
+}
+
 /**
  * Каждый кадр рисует сверху две карты уровня:
  *  — видимость (R — видно вместе со стенами, G — только сам пол);
@@ -98,6 +106,7 @@ class LightFan extends Fan {
 export class VisionMap {
   /** Дальность, на которой взгляд растворяется в темноте. */
   sightRadius = 40
+  surge = 0
   private grid: Grid
   private vis: THREE.WebGLRenderTarget
   private soft: THREE.WebGLRenderTarget
@@ -175,8 +184,13 @@ export class VisionMap {
       f.mesh.material.uniforms.uEye.value.set(eyeX, eyeZ)
       f.mesh.material.uniforms.uRadius.value = this.sightRadius
     }
+    // Скачок напряжения: все лампы на миг проседают.
+    const sag = this.surge > 0 ? 1 - Math.min(1, this.surge * 1.6) * (0.55 + 0.45 * Math.sin(time * 47)) : 1
     for (const s of this.statics) {
-      if (s.spec.steady) { s.fan.shade(s.spec, 1); continue }
+      if (s.spec.broken) { s.fan.shade(s.spec, brokenLight(time, s.spec) * sag); continue }
+      // Аварийная лампа медленно вспыхивает и гаснет.
+      if (s.spec.blink) { s.fan.shade(s.spec, (0.5 + 0.5 * Math.sin(time * 2.6 + s.phase)) * sag); continue }
+      if (s.spec.steady) { s.fan.shade(s.spec, sag); continue }
       const t = time * 7 + s.phase
       s.fan.shade(s.spec, 0.9 + 0.07 * Math.sin(t) + 0.05 * Math.sin(t * 2.3 + 1) + 0.03 * Math.sin(t * 5.1))
     }

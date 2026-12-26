@@ -1,6 +1,7 @@
 import { CELL } from './grid.ts'
 import { buildJungle } from './jungle.ts'
 import { FIRST_LEVELS, MAX_LEVEL, SPELLS, spellsAt, type Levels, type SpellId, type Spells } from './spells.ts'
+import { buildShip } from './ship.ts'
 import { buildDungeon, type Collider, type EnemyKind, type Level, type LevelId, type Reward } from './level.ts'
 
 /** Все числа баланса в одном месте. */
@@ -18,31 +19,54 @@ export const TUNING = {
   /** Обелиск открывается, если calm секунд рядом (ближе danger) никто не нападает. */
   obelisk: { range: 3.4, calm: 0.5, danger: 20 },
   /** Когда врагов почти не осталось, последние сами идут к герою: искать их по всей карте скучно. */
-  hunt: { left: 8, killed: 20 },
+  hunt: { left: 12, killed: 20 },
   // Все враги бегают быстро, но медленнее героя.
   // sight — откуда замечают героя; alertRadius — кого поднимает на ноги раненый или заметивший. С большими числами одна стычка будит полкарты.
   enemies: {
     skeleton: {
-      hp: 45, radius: 0.46, walk: 2, run: 7.6, sight: 21, react: 0.2, forget: 8, alertRadius: 13,
-      range: 1.6, windup: 0.38, recover: 0.6, reach: 2.1, damage: 5, stagger: 0.14, push: 0.45, loot: false, poise: false, poison: 0,
+      hp: 50, radius: 0.46, walk: 2, run: 7.8, sight: 21, react: 0.2, forget: 8, alertRadius: 11,
+      range: 1.6, windup: 0.38, recover: 0.6, reach: 2.1, damage: 6, stagger: 0.14, push: 0.45, loot: false, poise: false, poison: 0,
     },
     // В 2,5 раза больше здоровья и урона; удар медленнее, чтобы от него можно было отскочить.
     goblin: {
-      hp: 112, radius: 0.62, walk: 2.1, run: 7.3, sight: 21, react: 0.3, forget: 9, alertRadius: 13,
-      range: 1.9, windup: 0.55, recover: 0.7, reach: 2.5, damage: 12.5, stagger: 0.06, push: 0.2, loot: true, poise: true, poison: 0,
+      hp: 120, radius: 0.62, walk: 2.1, run: 7.5, sight: 21, react: 0.3, forget: 9, alertRadius: 11,
+      range: 1.9, windup: 0.55, recover: 0.7, reach: 2.5, damage: 15, stagger: 0.06, push: 0.2, loot: true, poise: true, poison: 0,
     },
     // Быстрый копейщик: достаёт дальше гоблина, но бьёт слабее.
     reptile: {
-      hp: 130, radius: 0.56, walk: 2.1, run: 7.7, sight: 23, react: 0.25, forget: 9, alertRadius: 13,
-      range: 2.2, windup: 0.42, recover: 0.6, reach: 2.8, damage: 13, stagger: 0.06, push: 0.28, loot: true, poise: true, poison: 0,
+      hp: 165, radius: 0.56, walk: 2.1, run: 8.2, sight: 23, react: 0.25, forget: 9, alertRadius: 13,
+      range: 2.2, windup: 0.42, recover: 0.6, reach: 2.8, damage: 17, stagger: 0.06, push: 0.28, loot: true, poise: true, poison: 0,
     },
     // Слабый укус, зато яд: poison — секунды действия.
     snake: {
-      hp: 40, radius: 0.42, walk: 1.8, run: 7.9, sight: 21, react: 0.2, forget: 7, alertRadius: 12,
-      range: 1.6, windup: 0.3, recover: 0.75, reach: 2, damage: 4, stagger: 0.14, push: 0.55, loot: false, poise: false, poison: 3,
+      hp: 50, radius: 0.42, walk: 1.8, run: 8.3, sight: 21, react: 0.2, forget: 7, alertRadius: 12,
+      range: 1.6, windup: 0.3, recover: 0.75, reach: 2, damage: 6, stagger: 0.14, push: 0.55, loot: false, poise: false, poison: 3,
+    },
+    // Корабль. Пауков просто много: ведут себя как скелеты.
+    spider: {
+      hp: 60, radius: 0.44, walk: 2, run: 8.2, sight: 22, react: 0.15, forget: 8, alertRadius: 13,
+      range: 1.6, windup: 0.32, recover: 0.55, reach: 2.05, damage: 8, stagger: 0.12, push: 0.6, loot: false, poise: false, poison: 0,
+    },
+    // Ксеноморф быстрее героя: от него не убежать, только убить или отбросить. Повадки — в TUNING.xeno.
+    xeno: {
+      hp: 115, radius: 0.55, walk: 2.4, run: 10.6, sight: 26, react: 0.1, forget: 6, alertRadius: 8,
+      range: 1.9, windup: 0.24, recover: 0.4, reach: 2.4, damage: 40, stagger: 0.16, push: 0.5, loot: false, poise: false, poison: 0,
+    },
+    // Жирный ксеноморф вдвое медленнее героя: range — дальность плевка, damage и poison — кислота.
+    spitter: {
+      hp: 330, radius: 0.85, walk: 1.6, run: 4.4, sight: 26, react: 0.3, forget: 12, alertRadius: 14,
+      range: 21, windup: 0.6, recover: 1.5, reach: 0, damage: 32, stagger: 0.05, push: 0.1, loot: true, poise: true, poison: 5,
     },
   },
   poisonDps: 2,
+  /** Плевок: летит туда, где герой окажется, но с ошибкой — lead меньше единицы. close — ближе жирный не подходит. */
+  acid: { speed: 17, radius: 0.35, life: 2, lead: 0.7, close: 6 },
+  /**
+   * hear — за сколько метров пути чует героя сквозь стены; hunters — сколько охотятся одновременно.
+   * vent — с какого расстояния выскакивает из шахты; patience — сколько секунд ждёт в засаде, прежде чем напасть открыто;
+   * retreat — как часто после укуса снова прячется.
+   */
+  xeno: { hear: 30, hunters: 8, vent: 9, patience: 5, retreat: 0.65, leap: { min: 2.6, max: 9.5, windup: 0.28, speed: 20, cooldown: 1.8, reach: 1.9 } },
 }
 
 /** Виды сфер: сила фаербола, запас маны, восстановление маны. */
@@ -75,11 +99,20 @@ export interface Player extends Body {
   /** Уровни заклинаний: 1…MAX_LEVEL. */
   levels: Levels
 }
-export type EnemyState = 'idle' | 'wander' | 'notice' | 'chase' | 'windup' | 'recover' | 'stagger' | 'dead'
+export type EnemyState = 'idle' | 'wander' | 'notice' | 'chase' | 'windup' | 'recover' | 'stagger' | 'dead' | 'hidden' | 'lurk' | 'stalk' | 'crouch' | 'leap'
 export interface Enemy extends Body {
   id: number; kind: EnemyKind; hp: number; burn: number; state: EnemyState; timer: number; unseen: number
   homeX: number; homeZ: number; tx: number; tz: number
+  /** Шахта, в которой сидит ксеноморф, или -1. */
+  vent: number
+  /** Охотится ли ксеноморф, сколько ещё согласен ждать, путь к укрытию по клеткам и отдых между прыжками. */
+  awake: boolean; wait: number; path: number[]; leapCd: number
+  /** Длительность текущего прыжка: по ней картинка рисует дугу. */
+  span: number
 }
+/** Врага нет на поле: он мёртв или ещё сидит в шахте. */
+export const absent = (e: Enemy) => e.state === 'dead' || e.state === 'hidden'
+export interface Spit { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number }
 export interface Fireball { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number }
 export interface Meteor { id: number; x: number; z: number; t: number }
 export interface Chest { id: number; x: number; z: number; t: number; hp: number; ready: boolean }
@@ -95,6 +128,9 @@ export type GameEvent =
   /** x, z — откуда пришёл удар. */
   | { type: 'playerHit' | 'shieldHit' | 'shieldBreak'; x: number; z: number }
   | { type: 'playerDead' }
+  | { type: 'ventBurst'; index: number; x: number; z: number }
+  | { type: 'leap' | 'spit'; id: number }
+  | { type: 'acidHit'; x: number; z: number }
   | { type: 'win' }
   | { type: 'meteorCast'; x: number; z: number }
   | { type: 'meteorLand'; x: number; z: number }
@@ -122,12 +158,31 @@ export function angleDelta(from: number, to: number): number {
 /** Угол поворота модели, смотрящей вдоль +Z. */
 const heading = (dx: number, dz: number) => Math.atan2(dx, dz)
 
+/** Преграды разложены по квадратам: врагу незачем проверять мебель на другом конце уровня. MARGIN — с запасом на радиус тела. */
+const BIN = 4, MARGIN = 1.3
+function byPlace(list: Collider[]) {
+  const map = new Map<number, Collider[]>()
+  for (const c of list) {
+    const r = c.r + MARGIN
+    for (let i = Math.floor((c.x - r) / BIN); i <= Math.floor((c.x + r) / BIN); i++) for (let j = Math.floor((c.z - r) / BIN); j <= Math.floor((c.z + r) / BIN); j++) {
+      const k = i * 1000 + j, bin = map.get(k)
+      if (bin) bin.push(c); else map.set(k, [c])
+    }
+  }
+  return map
+}
+
+const BUILD: Record<LevelId, () => Level> = { dungeon: buildDungeon, jungle: buildJungle, ship: buildShip }
+
 export class World {
   readonly level: Level
   player: Player
   enemies: Enemy[]
   fireballs: Fireball[] = []
   meteors: Meteor[] = []
+  spits: Spit[] = []
+  /** Выбитые решётки вентиляции. */
+  openVents: boolean[]
   chests: Chest[] = []
   orbs: Orb[] = []
   crystals: { x: number; z: number; charge: number }[]
@@ -149,6 +204,10 @@ export class World {
   private flow: Int32Array
   private flowCell = -1
   private hunting = false
+  private hunters = 0
+  /** Клетки, которые герой сейчас видит: ксеноморфы их обходят. */
+  private watched = new Uint8Array(0)
+  private sightClock = 0
   private flameClock = 0
   private portalClock = 0
   private entered = false
@@ -157,12 +216,14 @@ export class World {
   private near = { index: -1, offered: false, warned: false, calm: 0 }
   /** Мебель и стоящие сундуки: всё, что мешает ходить, кроме стен. */
   private obstacles: Collider[] = []
+  private bins = new Map<number, Collider[]>()
   private blocked: Uint8Array
 
   constructor(seed = 1, level: LevelId | Level = 'dungeon', carry: Carry = NEW_HERO) {
     this.seed = seed
-    this.level = typeof level === 'object' ? level : level === 'jungle' ? buildJungle() : buildDungeon()
+    this.level = typeof level === 'object' ? level : BUILD[level]()
     this.crystals = this.level.crystals.map((c) => ({ ...c, charge: TUNING.crystal.charge }))
+    this.openVents = this.level.vents.map(() => false)
     this.obelisks = this.level.obelisks.map((o) => ({ ...o, used: false }))
     this.spells = spellsAt(carry.levels)
     const s = this.level.spawn
@@ -170,9 +231,9 @@ export class World {
       channel: false, meteorCd: 0, lightningCd: 0, shieldCd: 0, teleportCd: 0, shield: 0, poison: 0,
       orbs: { ...carry.orbs }, levels: { ...carry.levels }, armor: carry.armor, items: [...carry.items] }
     this.player.mana = this.maxMana
-    this.enemies = this.level.enemies.map(({ x, z, kind }) => ({
+    this.enemies = this.level.enemies.map(({ x, z, kind, vent = -1 }) => ({
       id: this.nextId++, kind, burn: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: TUNING.enemies[kind].hp,
-      state: 'idle', timer: 1 + this.rand() * 4, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
+      state: vent >= 0 ? 'hidden' : kind === 'xeno' ? 'lurk' : 'idle', timer: 1 + this.rand() * 4, vent, awake: false, wait: this.rand() * 0.9, path: [], leapCd: 0, span: 1, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
     }))
     this.explored = new Uint8Array(this.level.grid.w * this.level.grid.h)
     this.flow = new Int32Array(this.level.grid.w * this.level.grid.h)
@@ -203,8 +264,11 @@ export class World {
     this.updateFlow()
     const left = this.alive
     this.hunting = left <= TUNING.hunt.left && this.enemies.length - left >= TUNING.hunt.killed
+    this.hunters = this.enemies.reduce((n, e) => n + (e.awake && !absent(e) ? 1 : 0), 0)
+    this.sightClock -= dt
     for (const e of this.enemies) this.stepEnemy(e, dt)
     this.separate()
+    this.stepSpits(dt)
     this.stepFireballs(dt)
     this.stepMeteors(dt)
     this.stepLoot(dt)
@@ -310,7 +374,7 @@ export class World {
     if (!T.wave) return
     for (const e of this.enemies) {
       const ex = e.x - p.x, ez = e.z - p.z, far = Math.hypot(ex, ez) || 1
-      if (e.state !== 'dead' && far < T.waveRadius + TUNING.enemies[e.kind].radius && this.level.grid.lineOfSight(p.x, p.z, e.x, e.z)) this.hurtEnemy(e, T.wave, ex / far, ez / far)
+      if (!absent(e) && far < T.waveRadius + TUNING.enemies[e.kind].radius && this.level.grid.lineOfSight(p.x, p.z, e.x, e.z)) this.hurtEnemy(e, T.wave, ex / far, ez / far)
     }
   }
 
@@ -334,7 +398,7 @@ export class World {
     const nearest = (x: number, z: number, max: number, fromX: number, fromZ: number, skip: Enemy[]) => {
       let best: Enemy | null = null, bestD = max
       for (const e of this.enemies) {
-        if (e.state === 'dead' || skip.includes(e)) continue
+        if (absent(e) || skip.includes(e)) continue
         const d = Math.hypot(e.x - x, e.z - z)
         if (d < bestD && Math.hypot(e.x - fromX, e.z - fromZ) < L.range && grid.lineOfSight(fromX, fromZ, e.x, e.z)) { best = e; bestD = d }
       }
@@ -387,13 +451,13 @@ export class World {
     }
     for (const c of [...this.chests]) if (c.ready && inside(c.x, c.z, TUNING.loot.chestRadius)) this.hurtChest(c, F.dps * F.tick)
     for (const e of this.enemies) {
-      if (e.state === 'dead' || !inside(e.x, e.z, TUNING.enemies[e.kind].radius)) continue
+      if (absent(e) || !inside(e.x, e.z, TUNING.enemies[e.kind].radius)) continue
       e.hp -= F.dps * F.tick
       if (e.hp <= 0) { this.kill(e, dx, dz, 5); continue }
       if (e.burn <= 0) this.alertNear(e)
       e.burn = 0.3
       e.unseen = 0
-      if (e.state === 'idle' || e.state === 'wander' || e.state === 'notice') e.state = 'chase'
+      if (e.state === 'idle' || e.state === 'wander' || e.state === 'notice' || e.state === 'lurk' || e.state === 'stalk') this.rouse(e)
     }
   }
 
@@ -418,7 +482,7 @@ export class World {
       const hit = (b: { x: number; z: number }, r: number) => Math.hypot(b.x - m.x, b.z - m.z) < M.radius + r && cells.has(this.cellOf(b.x, b.z))
       for (const c of [...this.chests]) if (c.ready && hit(c, 0)) this.hurtChest(c, Infinity)
       for (const e of this.enemies) {
-        if (e.state === 'dead' || !hit(e, TUNING.enemies[e.kind].radius * 0.5)) continue
+        if (absent(e) || !hit(e, TUNING.enemies[e.kind].radius * 0.5)) continue
         const dx = e.x - m.x, dz = e.z - m.z, d = Math.hypot(dx, dz) || 1
         this.kill(e, dx / d, dz / d, M.knock)
       }
@@ -507,7 +571,7 @@ export class World {
     const index = p.dead ? -1 : this.obelisks.findIndex((o) => !o.used && Math.hypot(o.x - p.x, o.z - p.z) < O.range)
     if (index !== n.index) this.near = { index, offered: false, warned: false, calm: 0 }
     if (index < 0 || this.near.offered) return
-    const danger = this.enemies.some((e) => e.state !== 'dead' && e.state !== 'idle' && e.state !== 'wander' && Math.hypot(e.x - p.x, e.z - p.z) < O.danger && this.level.grid.lineOfSight(e.x, e.z, p.x, p.z))
+    const danger = this.enemies.some((e) => !absent(e) && e.state !== 'idle' && e.state !== 'wander' && (e.kind !== 'xeno' || e.awake) && Math.hypot(e.x - p.x, e.z - p.z) < O.danger && this.level.grid.lineOfSight(e.x, e.z, p.x, p.z))
     if (danger) {
       this.near.calm = 0
       if (!this.near.warned) { this.near.warned = true; this.events.push({ type: 'obeliskBusy' }) }
@@ -575,6 +639,7 @@ export class World {
     const r = TUNING.loot.chestRadius, { w } = this.level.grid
     const ready = this.chests.filter((c) => c.ready)
     this.obstacles = [...this.level.colliders, ...ready.map((c) => ({ x: c.x, z: c.z, r }))]
+    this.bins = byPlace(this.obstacles)
     this.blocked = this.level.blocked.slice()
     for (const c of ready) {
       const cx = Math.floor(c.x / CELL), cz = Math.floor(c.z / CELL)
@@ -594,7 +659,7 @@ export class World {
       for (let i = 0; i < sub; i++) {
         f.x += (f.dx * move) / sub
         f.z += (f.dz * move) / sub
-        const target = this.enemies.find((e) => e.state !== 'dead' && Math.hypot(e.x - f.x, e.z - f.z) < TUNING.enemies[e.kind].radius + F.radius + 0.1)
+        const target = this.enemies.find((e) => !absent(e) && Math.hypot(e.x - f.x, e.z - f.z) < TUNING.enemies[e.kind].radius + F.radius + 0.1)
         if (target || this.hitsObstacle(f.x, f.z, F.radius)) {
           this.explode(f, target)
           return false
@@ -621,7 +686,7 @@ export class World {
       if (c.ready && Math.hypot(c.x - f.x, c.z - f.z) < TUNING.loot.chestRadius + F.radius + 0.3) this.hurtChest(c, F.damage * k)
     }
     for (const e of this.enemies) {
-      if (e.state === 'dead') continue
+      if (absent(e)) continue
       if (e === direct) { this.hurtEnemy(e, F.damage * k, f.dx, f.dz); continue }
       const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz)
       if (d < F.splashRadius * k && this.level.grid.lineOfSight(x, z, e.x, e.z)) {
@@ -637,8 +702,9 @@ export class World {
     e.vx = dx * knock * T.push
     e.vz = dz * knock * T.push
     e.unseen = 0
+    e.awake = true
     // Замах крупных врагов попаданием не сбить.
-    if (!T.poise || (e.state !== 'windup' && e.state !== 'recover')) { e.state = 'stagger'; e.timer = T.stagger }
+    if (e.state !== 'leap' && (!T.poise || (e.state !== 'windup' && e.state !== 'recover'))) { e.state = 'stagger'; e.timer = T.stagger }
     this.events.push({ type: 'enemyHit', id: e.id })
     this.alertNear(e)
   }
@@ -674,7 +740,9 @@ export class World {
     const sees = !p.dead && e.state !== 'dead' && dist < T.sight && grid.lineOfSight(e.x, e.z, p.x, p.z)
 
     if (this.hunting && !p.dead) e.unseen = 0
-    switch (e.state) {
+    e.leapCd -= dt
+    const own = e.kind === 'xeno' ? this.stepXeno(e, dt, sees, dist) : null
+    if (own) { mx = own.mx; mz = own.mz; face = own.face } else switch (e.state) {
       case 'idle':
       case 'wander':
         if (sees || (this.hunting && !p.dead)) {
@@ -715,16 +783,23 @@ export class World {
         face = heading(dx, dz)
         if (e.timer <= 0) {
           e.state = 'recover'; e.timer = T.recover
-          if (sees && dist < T.reach && Math.abs(angleDelta(e.rot, heading(dx, dz))) < 1.1) this.hurtPlayer(T.damage, T.poison, e)
+          if (e.kind === 'spitter') { if (!p.dead) this.spit(e) } else if (sees && dist < T.reach && Math.abs(angleDelta(e.rot, heading(dx, dz))) < 1.1) this.hurtPlayer(T.damage, T.poison, e)
         }
         break
       case 'recover':
       case 'stagger':
         if (e.timer <= 0) e.state = 'chase'
+        // Между плевками жирный понемногу подбирается ближе.
+        else if (e.kind === 'spitter' && e.state === 'recover' && !p.dead && dist > TUNING.acid.close) {
+          const dir = this.steer(e)
+          mx = dir.x * T.run; mz = dir.z * T.run
+          face = heading(dx, dz)
+        }
         break
     }
     if (face !== null) e.rot += angleDelta(e.rot, face) * Math.min(1, dt * 10)
-    const a = Math.min(1, dt * (e.state === 'stagger' || e.state === 'dead' ? 6 : 10))
+    // Прыжок не разгоняется: он сразу летит с полной скоростью.
+    const a = e.state === 'leap' ? 1 : Math.min(1, dt * (e.state === 'stagger' || e.state === 'dead' ? 6 : 10))
     e.vx += (mx - e.vx) * a
     e.vz += (mz - e.vz) * a
     e.x += e.vx * dt
@@ -732,8 +807,159 @@ export class World {
     this.collide(e, T.radius)
   }
 
+  /** Раненый зверь бросается в открытую. */
+  private rouse(e: Enemy) { e.awake = true; e.state = 'chase' }
+
+  private spit(e: Enemy) {
+    const A = TUNING.acid, p = this.player, d = Math.hypot(p.x - e.x, p.z - e.z), t = (d / A.speed) * A.lead
+    const tx = p.x + p.vx * t - e.x, tz = p.z + p.vz * t - e.z, l = Math.hypot(tx, tz) || 1, dx = tx / l, dz = tz / l
+    const off = Math.min(1, Math.max(0, this.level.grid.raycast(e.x, e.z, dx, dz, 2) - A.radius - 0.05))
+    const x = e.x + dx * off, z = e.z + dz * off
+    this.spits.push({ id: this.nextId++, x, z, px: x, pz: z, dx, dz, life: A.life })
+    this.events.push({ type: 'spit', id: e.id })
+  }
+
+  private stepSpits(dt: number) {
+    const A = TUNING.acid, T = TUNING.enemies.spitter, p = this.player
+    this.spits = this.spits.filter((s) => {
+      s.px = s.x; s.pz = s.z
+      s.life -= dt
+      s.x += s.dx * A.speed * dt; s.z += s.dz * A.speed * dt
+      const hit = !p.dead && Math.hypot(p.x - s.x, p.z - s.z) < TUNING.player.radius + A.radius
+      if (hit) this.hurtPlayer(T.damage, T.poison, { x: s.x - s.dx, z: s.z - s.dz })
+      if (!hit && s.life > 0 && !this.hitsObstacle(s.x, s.z, A.radius * 0.6)) return true
+      this.events.push({ type: 'acidHit', x: s.x - s.dx * 0.3, z: s.z - s.dz * 0.3 })
+      return false
+    })
+  }
+
+  /**
+   * Повадки ксеноморфа. Он чует героя сквозь стены, обходит его взгляд и ждёт за углом (stalk → lurk),
+   * затем приседает и прыгает (crouch → leap), кусает и часто снова прячется. null — ведёт себя как обычный враг.
+   */
+  private stepXeno(e: Enemy, dt: number, sees: boolean, dist: number): { mx: number; mz: number; face: number | null } | null {
+    const X = TUNING.xeno, L = X.leap, T = TUNING.enemies.xeno, p = this.player, { grid } = this.level
+    const toHero = heading(p.x - e.x, p.z - e.z), stay = { mx: 0, mz: 0, face: toHero as number | null }
+    const canLeap = sees && e.leapCd <= 0 && dist < L.max && dist > L.min
+    const crouch = () => {
+      e.state = 'crouch'; e.timer = L.windup
+      this.events.push({ type: 'enemyNotice', id: e.id })
+      return stay
+    }
+    switch (e.state) {
+      case 'hidden': {
+        if (p.dead) return stay
+        const near = dist < X.vent && sees && this.hunters < X.hunters + 3
+        if (!near && !this.hunting) return stay
+        e.wait -= dt
+        if (e.wait > 0) return stay
+        if (!this.openVents[e.vent]) { this.openVents[e.vent] = true; this.events.push({ type: 'ventBurst', index: e.vent, ...this.level.vents[e.vent] }) }
+        this.hunters++
+        e.awake = true
+        e.rot = this.level.vents[e.vent].rot
+        // Следующий из той же шахты вылезет чуть позже.
+        for (const o of this.enemies) if (o !== e && o.state === 'hidden' && o.vent === e.vent) o.wait = Math.max(o.wait, 0.45)
+        if (sees && dist < L.max + 2) this.leap(e); else e.state = 'chase'
+        return stay
+      }
+      case 'lurk':
+        if (p.dead) return { ...stay, face: null }
+        if (!e.awake) {
+          const c = this.flow[this.cellOf(e.x, e.z)]
+          const smells = c >= 0 && c * CELL < X.hear && this.hunters < X.hunters
+          if (!sees && !smells && !this.hunting) return { ...stay, face: null }
+          e.awake = true
+          this.hunters++
+          e.wait = X.patience * (0.6 + this.rand() * 0.8)
+          if (!sees && !this.hunting && this.plan(e)) return stay
+          e.state = 'chase'
+          return stay
+        }
+        e.wait -= dt
+        if (canLeap) return crouch()
+        if (e.wait <= 0 || (sees && dist < L.min)) { e.state = 'chase'; return stay }
+        // Герой ушёл или заметил засаду — ищем место получше.
+        if (e.timer <= 0 && (sees || dist > 15)) { if (!this.plan(e)) e.state = 'chase' }
+        return stay
+      case 'stalk': {
+        if (p.dead) { this.calm(e); return stay }
+        e.wait -= dt
+        if (canLeap && dist < L.max * 0.8) return crouch()
+        if (e.wait <= 0) { e.state = 'chase'; return stay }
+        const next = e.path[0]
+        if (next === undefined) { e.state = 'lurk'; e.timer = 0.9; return stay }
+        const dx = ((next % grid.w) + 0.5) * CELL - e.x, dz = (Math.floor(next / grid.w) + 0.5) * CELL - e.z, d = Math.hypot(dx, dz) || 1
+        if (d < 0.6) e.path.shift()
+        const v = T.run * (e.burn > 0 ? this.spells.flame.slow : 1)
+        return { mx: (dx / d) * v, mz: (dz / d) * v, face: heading(dx, dz) }
+      }
+      case 'chase':
+        // Прыгаем только по чистой прямой, иначе врежемся в угол.
+        if (canLeap && this.walkable(e, p.x, p.z)) return crouch()
+        return null
+      case 'crouch':
+        if (e.timer <= 0) { if (p.dead) this.calm(e); else this.leap(e) }
+        return stay
+      case 'leap': {
+        const reach = dist < TUNING.player.radius + T.radius + 0.35
+        if (e.timer > 0 && !reach) return { mx: Math.sin(e.rot) * L.speed, mz: Math.cos(e.rot) * L.speed, face: null }
+        if (!p.dead && dist < L.reach && grid.lineOfSight(e.x, e.z, p.x, p.z)) this.hurtPlayer(T.damage, T.poison, e)
+        e.state = 'recover'; e.timer = T.recover; e.leapCd = L.cooldown
+        return stay
+      }
+      case 'recover':
+        if (e.timer > 0) return stay
+        e.wait = X.patience * (0.4 + this.rand() * 0.5)
+        if (p.dead || this.hunting || this.rand() > X.retreat || !this.plan(e)) e.state = 'chase'
+        return stay
+    }
+    return null
+  }
+
+  private leap(e: Enemy) {
+    const L = TUNING.xeno.leap, p = this.player, t = Math.hypot(p.x - e.x, p.z - e.z) / L.speed
+    const dx = p.x + p.vx * t * 0.6 - e.x, dz = p.z + p.vz * t * 0.6 - e.z
+    e.rot = heading(dx, dz)
+    e.state = 'leap'
+    e.span = e.timer = Math.max(0.16, Math.min(0.6, Math.hypot(dx, dz) / L.speed + 0.03))
+    this.events.push({ type: 'leap', id: e.id })
+  }
+
+  /** Ищет укрытие: клетку, которую герой не видит, но в шаге от той, которую видит. Путь ведёт в обход его взгляда. */
+  private plan(e: Enemy): boolean {
+    const { grid } = this.level, { w } = grid, p = this.player, R = 18
+    if (this.sightClock <= 0 || this.watched.length === 0) {
+      this.sightClock = 0.25
+      this.watched = new Uint8Array(w * grid.h)
+      const cx = Math.floor(p.x / CELL), cz = Math.floor(p.z / CELL)
+      for (let j = Math.max(0, cz - R); j <= Math.min(grid.h - 1, cz + R); j++) for (let i = Math.max(0, cx - R); i <= Math.min(w - 1, cx + R); i++) {
+        if (!grid.isSolid(i, j) && grid.lineOfSight(p.x, p.z, (i + 0.5) * CELL, (j + 0.5) * CELL)) this.watched[j * w + i] = 1
+      }
+    }
+    const { watched } = this, start = this.cellOf(e.x, e.z), from = new Map([[start, -1]]), queue = [start], depth = [0], found: { c: number; far: number }[] = []
+    const others = this.enemies.filter((o) => o !== e && o.kind === 'xeno' && o.awake && !absent(o))
+    for (let q = 0; q < queue.length && q < 1200 && found.length < 40; q++) {
+      const c = queue[q], x = ((c % w) + 0.5) * CELL, z = (Math.floor(c / w) + 0.5) * CELL, d = Math.hypot(x - p.x, z - p.z)
+      if (!watched[c] && d > 4 && d < 22 && [c - 1, c + 1, c - w, c + w, c - w - 1, c - w + 1, c + w - 1, c + w + 1].some((n) => watched[n])
+        && others.every((o) => { const g = o.path.length ? o.path[o.path.length - 1] : this.cellOf(o.x, o.z); return Math.abs((g % w) - (c % w)) + Math.abs(Math.floor(g / w) - Math.floor(c / w)) > 1 })) found.push({ c, far: Math.abs(d - 8) })
+      for (const n of [c - 1, c + 1, c - w, c + w]) {
+        // Уходя из-под взгляда, можно пробежать несколько клеток на виду.
+        if (this.blocked[n] || from.has(n) || (watched[n] && depth[q] > 4)) continue
+        from.set(n, c); queue.push(n); depth.push(depth[q] + 1)
+      }
+    }
+    if (!found.length) return false
+    // Лучшие засады — на расстоянии прыжка; среди них выбираем случайно, чтобы место нельзя было угадать.
+    found.sort((a, b) => a.far - b.far)
+    e.path = []
+    for (let c = found[Math.floor(this.rand() * Math.min(5, found.length))].c; c !== start && c >= 0; c = from.get(c)!) e.path.unshift(c)
+    e.state = 'stalk'
+    return true
+  }
+
   private calm(e: Enemy) {
-    e.state = 'idle'; e.timer = 1 + this.rand() * 2; e.unseen = 0
+    e.state = e.kind === 'xeno' ? 'lurk' : 'idle'; e.timer = 1 + this.rand() * 2; e.unseen = 0
+    e.awake = false; e.path = []
     e.homeX = e.x; e.homeZ = e.z
   }
 
@@ -827,11 +1053,11 @@ export class World {
     const list = this.enemies
     for (let i = 0; i < list.length; i++) {
       const a = list[i]
-      if (a.state === 'dead') continue
+      if (absent(a)) continue
       const r = TUNING.enemies[a.kind].radius
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j]
-        if (b.state === 'dead') continue
+        if (absent(b)) continue
         this.push(a, b, r + TUNING.enemies[b.kind].radius + 0.15, 0.5)
       }
       if (!this.player.dead) this.push(a, this.player, r + TUNING.player.radius, 0.85)
@@ -848,7 +1074,9 @@ export class World {
   }
 
   private push(a: Body, b: Body, min: number, share: number) {
-    const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz)
+    const dx = a.x - b.x, dz = a.z - b.z
+    if (dx >= min || dx <= -min || dz >= min || dz <= -min) return
+    const d = Math.hypot(dx, dz)
     if (d >= min || d < 1e-5) return
     const k = (min - d) / d
     a.x += dx * k * share; a.z += dz * k * share
@@ -861,7 +1089,7 @@ export class World {
   }
 
   private collide(b: { x: number; z: number }, r: number) {
-    for (const c of this.obstacles) this.pushOut(b, c, c.r + r)
+    for (const c of this.bins.get(Math.floor(b.x / BIN) * 1000 + Math.floor(b.z / BIN)) ?? []) this.pushOut(b, c, c.r + r)
     this.level.grid.collide(b, r)
   }
 }

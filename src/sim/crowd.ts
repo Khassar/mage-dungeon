@@ -20,12 +20,20 @@ const GAP = 1.45
 /** Ближе этого к герою на старте никого, кого он мог бы увидеть. */
 const SAFE = 30
 
+/** Клетки, до которых можно дойти от старта: в карман за мебелью никого не ставим. */
+export function reachable(grid: Grid, blocked: Uint8Array, spawn: { x: number; z: number }): Uint8Array {
+  const from = Math.floor(spawn.z / CELL) * grid.w + Math.floor(spawn.x / CELL), open = new Uint8Array(grid.w * grid.h), queue = [from]
+  open[from] = 1
+  for (const c of queue) for (const n of [c - 1, c + 1, c - grid.w, c + grid.w]) if (!open[n] && !blocked[n]) { open[n] = 1; queue.push(n) }
+  return open
+}
+
 /** Расставляет врагов стаями: крупные в середине, мелкие вокруг. */
 export function crowd(grid: Grid, blocked: Uint8Array, spawn: { x: number; z: number }, dens: Den[], pack: Pack, rand: () => number) {
-  const list: { x: number; z: number; kind: EnemyKind }[] = []
+  const list: { x: number; z: number; kind: EnemyKind }[] = [], open = reachable(grid, blocked, spawn)
   const free = (x: number, z: number) => {
     const c = Math.floor(z / CELL) * grid.w + Math.floor(x / CELL)
-    return !blocked[c] && list.every((e) => Math.hypot(e.x - x, e.z - z) > GAP * 0.85)
+    return open[c] === 1 && list.every((e) => Math.hypot(e.x - x, e.z - z) > GAP * 0.85)
       && (Math.hypot(x - spawn.x, z - spawn.z) > SAFE || !grid.lineOfSight(x, z, spawn.x, spawn.z))
   }
   let owed = 0

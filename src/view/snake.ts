@@ -4,20 +4,21 @@ import { sculpt, tinted, type Part } from './shapes.ts'
 
 const NECK = 6, TAIL = 14, RINGS = NECK + TAIL, SIDES = 7
 const GAP = 0.25
-const BACK = [new THREE.Color(0xc8381c), new THREE.Color(0x2a1210)], BELLY = new THREE.Color(0xf0c86a)
+const BACK = [new THREE.Color(0x232027), new THREE.Color(0x571712)], BELLY = new THREE.Color(0x71644f)
 
 const HEAD = (() => {
   const ball = new THREE.IcosahedronGeometry(1, 1), box = new THREE.BoxGeometry(1, 1, 1), spike = new THREE.ConeGeometry(1, 1, 4)
   const parts: Part[] = [
-    { geo: ball, color: 0xc8381c, at: [0, 0.03, 0.12], scale: [0.27, 0.16, 0.36] },
-    { geo: ball, color: 0xf0c86a, at: [0, -0.06, 0.12], scale: [0.22, 0.1, 0.32] },
-    { geo: box, color: 0xff2f55, at: [0, -0.04, 0.6], scale: [0.03, 0.015, 0.34] },
+    { geo: ball, color: 0x232027, at: [0, 0.03, 0.12], scale: [0.27, 0.16, 0.36] },
+    { geo: ball, color: 0x71644f, at: [0, -0.06, 0.12], scale: [0.22, 0.1, 0.32] },
+    { geo: box, color: 0x7a0f18, at: [0, -0.04, 0.6], scale: [0.03, 0.015, 0.34] },
   ]
   for (const s of [-1, 1]) {
     parts.push(
-      { geo: ball, color: 0xfff04a, at: [s * 0.17, 0.12, 0.26], scale: [0.065, 0.065, 0.075] },
-      { geo: box, color: 0x050505, at: [s * 0.215, 0.13, 0.29], scale: [0.02, 0.09, 0.025] },
-      { geo: spike, color: 0xffffff, at: [s * 0.09, -0.13, 0.36], rot: [Math.PI, 0, 0], scale: [0.025, 0.14, 0.025] },
+      { geo: ball, color: 0xff3a12, at: [s * 0.17, 0.11, 0.27], rot: [0, 0, s * 0.5], scale: [0.07, 0.04, 0.085], glow: 2.2 },
+      { geo: box, color: 0x0d0b0e, at: [s * 0.17, 0.175, 0.26], rot: [0.1, 0, s * 0.55], scale: [0.16, 0.05, 0.22] },
+      { geo: spike, color: 0x8d8468, at: [s * 0.17, 0.2, -0.02], rot: [-1.1, 0, -s * 0.4], scale: [0.045, 0.3, 0.045] },
+      { geo: spike, color: 0xd8cdb0, at: [s * 0.09, -0.17, 0.38], rot: [Math.PI, 0, 0], scale: [0.035, 0.26, 0.035] },
     )
   }
   return sculpt(parts)

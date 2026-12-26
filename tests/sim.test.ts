@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { CELL, Grid } from '../src/sim/grid.ts'
 import { buildArena } from './arena.ts'
+import { buildShip } from '../src/sim/ship.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
 import { buildDungeon } from '../src/sim/level.ts'
 import { MAX_LEVEL, SPELL_IDS, spellAt } from '../src/sim/spells.ts'
@@ -36,7 +37,7 @@ test('луч упирается в стену и не выходит с её о�
 test('многоугольник видимости совпадает с прямой проверкой луча', () => {
   let checked = 0
   const views: [Grid, number, number][] = [[14, 65], [16, 37], [62, 28], [38, 40.3], [71, 61]].map(([x, z]) => [buildArena().grid, x, z])
-  for (const l of [buildDungeon(), buildJungle()]) for (const e of [l.enemies[5], l.enemies[90]]) views.push([l.grid, e.x, e.z])
+  for (const l of [buildDungeon(), buildJungle(), buildShip()]) for (const e of [l.enemies[5], l.enemies[90]]) views.push([l.grid, e.x, e.z])
   for (const [grid, ox, oz] of views) {
     const poly = grid.visibility(ox, oz)
     for (let z = 0.37; z < grid.worldH; z += 0.9) {
@@ -419,11 +420,14 @@ test('повторная зачистка уровня не даёт втору�
 
 test('уровни просторные, врагов много, и все они медленнее героя', () => {
   for (const l of [buildDungeon(), buildJungle()]) {
-    assert.ok(l.enemies.length >= 300 && l.enemies.length <= 320, `${l.name}: врагов ${l.enemies.length}`)
+    assert.ok(l.enemies.length >= 440 && l.enemies.length <= 520, `${l.name}: врагов ${l.enemies.length}`)
     const free = l.grid.solid.reduce((n, s) => n + (s ? 0 : 1), 0)
     assert.ok(free > 3000, `${l.name}: свободных клеток ${free}`)
   }
-  for (const [kind, e] of Object.entries(TUNING.enemies)) assert.ok(e.run < TUNING.player.speed - 0.8 && e.run > 6.5, kind)
+  const { speed } = TUNING.player
+  for (const kind of ['skeleton', 'goblin', 'reptile', 'snake', 'spider'] as const) assert.ok(TUNING.enemies[kind].run < speed - 0.4 && TUNING.enemies[kind].run > 6.5, kind)
+  assert.ok(TUNING.enemies.xeno.run > speed * 1.1, 'ксеноморф быстрее героя')
+  assert.equal(TUNING.enemies.spitter.run, speed / 2, 'жирный вдвое медленнее')
 })
 
 test('последние враги сами находят героя', () => {
@@ -537,7 +541,7 @@ test('телепорт со второго уровня бьёт волной в
 })
 
 test('до обелисков можно дойти, и по два стоит на каждом уровне', () => {
-  for (const l of [buildDungeon(), buildJungle()]) {
+  for (const l of [buildDungeon(), buildJungle(), buildShip()]) {
     assert.equal(l.obelisks.length, 2)
     const { w } = l.grid, cell = (x: number, z: number) => Math.floor(z / CELL) * w + Math.floor(x / CELL)
     const seen = new Set([cell(l.spawn.x, l.spawn.z)])
@@ -548,9 +552,9 @@ test('до обелисков можно дойти, и по два стоит �
 })
 
 test('стычка с одной стаей не поднимает полкарты', () => {
-  for (const id of ['dungeon', 'jungle'] as const) {
+  for (const id of ['dungeon', 'jungle', 'ship'] as const) {
     const w = new World(1, id), awake = new Set<number>(), { grid } = w.level
-    const note = () => { for (const e of w.enemies) if (!['idle', 'wander', 'dead'].includes(e.state)) awake.add(e.id) }
+    const note = () => { for (const e of w.enemies) if (!['idle', 'wander', 'dead', 'hidden', 'lurk'].includes(e.state)) awake.add(e.id) }
     for (let i = 0; i < 600; i++) { w.step(DT, still(w)); note() }
     assert.equal(awake.size, 0, `${id}: на старте проснулись ${awake.size}`)
     const e = w.enemies[5]
@@ -581,4 +585,106 @@ test('на карту попадает только то, что герой ви
   place(w.player, w.level.spawn.x, w.level.spawn.z); run(w, 0.3, () => ({}))
   assert.ok(share('Архив') > 0.4 && w.explored[cell(32, 28)])
   assert.ok(share('Казарма') < 0.1)
+})
+
+const lab = (path: string[]) => path.join('')
+/** Один ксеноморф на учебной карте; герой в комнате входа. */
+function hunt(x: number, z: number, state: 'lurk' | 'chase' = 'lurk') {
+  const w = arena(1), e = w.enemies[0]
+  w.enemies = [e]
+  Object.assign(e, { kind: 'xeno', hp: TUNING.enemies.xeno.hp, state, wait: 0 })
+  place(e, x, z); place(w.player, 14, 65)
+  return { w, e }
+}
+
+test('ксеноморф не бежит в лоб: крадётся вне взгляда, прыгает и больно кусает', () => {
+  let ambush = 0
+  for (let seed = 1; seed <= 12; seed++) {
+    const { w, e } = hunt(22, 44)
+    ;(w as unknown as { seed: number }).seed = seed * 991
+    const states: string[] = []
+    let hidden = 0, stalked = 0
+    for (let i = 0; i < 60 * 14 && w.player.hp === 100; i++) {
+      w.step(DT, still(w))
+      if (e.state === 'stalk' || e.state === 'lurk') { stalked++; if (!w.level.grid.lineOfSight(e.x, e.z, w.player.x, w.player.z)) hidden++ }
+      if (states[states.length - 1] !== e.state) states.push(e.state)
+    }
+    assert.ok(states.includes('leap'), lab(states))
+    assert.ok(w.player.hp <= 100 - TUNING.enemies.xeno.damage + 1, `укусил на ${100 - w.player.hp}`)
+    if (stalked > 30 && hidden / stalked > 0.7) ambush++
+  }
+  assert.ok(ambush >= 9, `засад ${ambush} из 12`)
+})
+
+test('ксеноморф догоняет убегающего героя, а жирный — нет', () => {
+  const gap = (kind: 'xeno' | 'spitter') => {
+    const { w, e } = hunt(52, 62, 'chase')
+    Object.assign(e, { kind, leapCd: 999, timer: 0 })
+    place(w.player, 47, 62); place(e, 32, 62)
+    const from = Math.hypot(e.x - w.player.x, e.z - w.player.z)
+    for (let i = 0; i < 70; i++) { w.player.hp = 100; if (kind === 'spitter') e.state = 'chase'; w.step(DT, { ...still(w), moveX: 1, moveZ: 0 }) }
+    return from - Math.hypot(e.x - w.player.x, e.z - w.player.z)
+  }
+  assert.ok(gap('xeno') > 1)
+  assert.ok(gap('spitter') < -2)
+})
+
+test('ксеноморф в шахте неуязвим и не виден, а рядом с героем выбивает решётку', () => {
+  const l = buildArena()
+  l.vents.push({ x: 14, z: 56, rot: 0 })
+  l.enemies = [{ x: 14, z: 56.75, kind: 'xeno', vent: 0 }]
+  const w = new World(1, l), e = w.enemies[0]
+  place(w.player, 14, 70)
+  w.step(DT, { ...still(w), meteor: true, aimX: 14, aimZ: 58 })
+  assert.ok(!run(w, 2, () => ({})).includes('ventBurst'))
+  assert.equal(e.state, 'hidden')
+  assert.equal(e.hp, TUNING.enemies.xeno.hp)
+  assert.equal(w.won, false, 'уровень не зачищен, пока он там')
+  place(w.player, 14, 63)
+  const seen = run(w, 2, () => ({}))
+  assert.ok(seen.includes('ventBurst') && seen.includes('leap') && seen.includes('playerHit'), lab(seen))
+  assert.equal(w.openVents[0], true)
+})
+
+test('жирный ксеноморф плюётся кислотой издалека: стоящего травит, бегущий вбок может увернуться', () => {
+  const shoot = (moveX: number) => {
+    const { w, e } = duel('goblin', 7)
+    Object.assign(e, { kind: 'spitter', hp: 300, state: 'chase', timer: 0 })
+    const seen: string[] = []
+    for (let i = 0; i < 100 && !seen.includes('acidHit'); i++) { w.step(DT, { ...still(w), moveX: i > 30 ? (i > 45 ? -moveX : moveX) : 0 }); seen.push(...w.events.map((q) => q.type)); w.events = [] }
+    assert.ok(seen.includes('spit') && seen.includes('acidHit'), lab(seen))
+    return w.player
+  }
+  const hit = shoot(0)
+  assert.ok(hit.hp < 100 && hit.poison > 0)
+  assert.equal(shoot(1).hp, 100)
+  // Сквозь стену не плюёт.
+  const { w, e } = duel('goblin', 7)
+  Object.assign(e, { kind: 'spitter', hp: 300, state: 'chase', timer: 0 })
+  place(e, 38, 62)
+  assert.ok(!run(w, 0.8, () => ({})).includes('spit'))
+})
+
+test('корабль: лабиринт с тремя видами врагов и обитаемыми шахтами', () => {
+  const l = buildShip(), n = { spider: 0, xeno: 0, spitter: 0 } as Record<string, number>
+  for (const e of l.enemies) n[e.kind]++
+  assert.deepEqual(Object.keys(n).length, 3)
+  assert.ok(n.spider > 380 && n.xeno > 55 && n.spitter > 30, JSON.stringify(n))
+  const inVents = l.enemies.filter((e) => e.vent !== undefined)
+  assert.ok(inVents.length > 18 && inVents.length < n.xeno)
+  for (const v of l.vents) {
+    const at = (k: number) => l.grid.isSolid(Math.floor((v.x + Math.sin(v.rot) * k) / CELL), Math.floor((v.z + Math.cos(v.rot) * k) / CELL))
+    assert.ok(at(-0.5) && !at(0.5), 'решётка должна быть на стене')
+  }
+  for (const c of l.colliders) assert.ok(Math.hypot(c.x - l.spawn.x, c.z - l.spawn.z) > 2.5)
+})
+
+test('последние враги корабля, даже из шахт, сами находят героя', () => {
+  const w = new World(1, 'ship'), keep = w.enemies.filter((e) => e.kind === 'xeno').filter((_, i) => i % 8 === 0).slice(0, 5)
+  for (const e of w.enemies) if (!keep.includes(e)) e.state = 'dead'
+  assert.ok(keep.some((e) => e.state === 'hidden'))
+  let bites = 0
+  for (let t = 0; t < 60 && bites < 6; t += DT) { w.player.hp = 100; w.step(DT, still(w)); bites += w.events.filter((e) => e.type === 'playerHit').length; w.events = [] }
+  assert.ok(bites >= 6, `укусов ${bites}`)
+  assert.ok(keep.every((e) => e.state !== 'hidden'))
 })

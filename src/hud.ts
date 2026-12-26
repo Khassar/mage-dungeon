@@ -8,6 +8,7 @@ const $ = (id: string) => document.getElementById(id)!
 const ICONS: Record<Reward['id'], string> = {
   bone_armor: `<svg viewBox="0 0 64 64" fill="none" stroke="#efe5c6" stroke-width="4" stroke-linecap="round"><path d="M32 12v42"/><path d="M29 20C16 17 11 24 13 32M35 20c13-3 18 4 16 12M29 30c-10-2-14 4-12 10M35 30c10-2 14 4 12 10M29 40c-7-1-9 3-8 7M35 40c7-1 9 3 8 7"/><path d="M14 13 7 4M20 10 17 2M50 13l7-9M44 10l3-8" stroke="#fff8df" stroke-width="3"/></svg>`,
   scale_cloak: `<svg viewBox="0 0 64 64" stroke="#0d3b31" stroke-width="2"><path d="M22 6h20l14 50q-24 8-48 0Z" fill="#2f9c7d"/><g fill="#5fcfa6"><path d="M24 16q4 7 8 0q4 7 8 0v-4H24ZM20 28q4 7 8 0q4 7 8 0q4 7 8 0v-5H20ZM17 41q5 7 10 0q5 7 10 0q5 7 10 0v-5H17Z"/></g><circle cx="32" cy="8" r="4" fill="#ffc93c"/></svg>`,
+  xeno_carapace: `<svg viewBox="0 0 64 64" stroke="#0c1424" stroke-width="2"><path d="M32 4q20 8 20 30q-6 20-20 26q-14-6-20-26q0-22 20-30Z" fill="#33466c"/><path d="M32 4v56M14 26q18 10 36 0M16 42q16 8 32 0" fill="none"/><path d="M22 16q10 6 20 0M20 33q12 6 24 0M24 49q8 4 16 0" fill="none" stroke="#35ffd0" stroke-width="3" stroke-linecap="round"/></svg>`,
 }
 
 /** Сколько миллисекунд окно выбора не принимает нажатий. */
@@ -96,8 +97,8 @@ export class Hud {
   }
 
   /** Большая карточка с наградой за уровень. */
-  reward(item: Reward, fresh: boolean, level: string, last: boolean) {
-    $('card-title').textContent = last ? `${level} зачищены. Вы победили!` : `${level} зачищено`
+  reward(item: Reward, fresh: boolean, cleared: string, last: boolean) {
+    $('card-title').textContent = last ? `${cleared}. Вы победили!` : cleared
     $('card-icon').innerHTML = ICONS[item.id]
     $('card-name').textContent = item.name
     $('card-text').textContent = item.text

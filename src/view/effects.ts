@@ -32,6 +32,11 @@ const DEEP = new THREE.Color(0.02, 0.06, 0.5)
 const BOLT = new THREE.Color(1.6, 2.6, 6)
 const VENOM = new THREE.Color(0.5, 1.6, 0.1)
 const ICHOR = new THREE.Color(0.05, 0.2, 0.05)
+const SPARK = new THREE.Color(4, 2.6, 1.1)
+const SLIME = new THREE.Color(0.22, 0.6, 0.04)
+const STEAM = new THREE.Color(0.32, 0.36, 0.4)
+const METAL = new THREE.Color(0.25, 0.3, 0.38)
+export const ACID_LIGHT = new THREE.Color(0.5, 1, 0.15)
 const BLOOD = new THREE.Color(0.32, 0.01, 0.01)
 export const BOLT_LIGHT = new THREE.Color(0.55, 0.72, 1)
 export const FIRE_LIGHT = new THREE.Color(1, 0.48, 0.16)
@@ -269,6 +274,31 @@ export class Effects {
     this.emit({ x: x + r(), y: 0.6 + Math.random(), z: z + r(), vy: 0.8 + Math.random() * 0.7, max: 0.5 + Math.random() * 0.3, size: 0.05 + Math.random() * 0.06, from: VENOM, to: VENOM })
   }
 
+  /** Хвост плевка кислотой. */
+  acidTrail(x: number, y: number, z: number) {
+    const r = () => (Math.random() - 0.5) * 0.35
+    this.emit({ x: x + r(), y: y + r(), z: z + r(), vx: r() * 2, vy: r(), vz: r() * 2, max: 0.25 + Math.random() * 0.25, size: 0.08 + Math.random() * 0.12, gravity: 5, from: VENOM, to: ICHOR })
+  }
+
+  /** Плевок разбился: брызги, вспышка и лужа. */
+  acid(x: number, y: number, z: number) {
+    this.flashes.push({ x, z, t: 0, power: 0.45, color: ACID_LIGHT })
+    this.sparks(x, y, z, 26, VENOM, 6, ICHOR)
+    this.stain(x, z, 0.5 + Math.random() * 0.35, SLIME)
+    for (let i = 0; i < 6; i++) this.emit({ x: x + (Math.random() - 0.5), y: 0.15, z: z + (Math.random() - 0.5), vy: 0.7 + Math.random() * 0.8, max: 0.6 + Math.random() * 0.6, size: 0.05 + Math.random() * 0.08, from: VENOM, to: ICHOR })
+  }
+
+  /** Искры из неисправной лампы сыплются на пол. */
+  short(x: number, y: number, z: number) {
+    this.sparks(x, y, z, 14, SPARK, 3.5, EMBER)
+    this.flashes.push({ x, z, t: 0, power: 0.25, color: BOLT_LIGHT })
+  }
+
+  /** Пар из вентиляции: dx, dz — куда дует. */
+  steam(x: number, z: number, dx: number, dz: number, force = 1) {
+    this.emit({ x: x + dx * 0.3 - dz * (Math.random() - 0.5) * 1.3, y: 0.4 + Math.random(), z: z + dz * 0.3 + dx * (Math.random() - 0.5) * 1.3, vx: dx * (0.6 + Math.random()) * force, vy: 0.3 + Math.random() * 0.4, vz: dz * (0.6 + Math.random()) * force, max: 0.5 + Math.random() * 0.7, size: 0.05 + Math.random() * 0.08, grow: 1.2, drag: 1, from: STEAM, to: SMOKE })
+  }
+
   portal(x: number, z: number) {
     const a = Math.random() * Math.PI * 2, r = 1.1 + Math.random() * 0.4
     this.emit({ x: x + Math.cos(a) * r, y: 0.1, z: z + Math.sin(a) * r, vx: -Math.sin(a) * 1.5, vy: 1.6 + Math.random() * 2, vz: Math.cos(a) * 1.5, max: 0.6 + Math.random() * 0.5, size: 0.06 + Math.random() * 0.07, from: MANA, to: DEEP })
@@ -315,10 +345,10 @@ export class Effects {
     this.emit({ x, y: 0.5 + Math.random() * 1.8, z, vx: r(), vy: r() * 0.4, vz: r(), max: 1.5 + Math.random() * 1.5, size: 0.045, from: new THREE.Color(1.6, 2.2, 0.4), to: new THREE.Color(0.8, 1, 0.2) })
   }
 
-  splinters(x: number, z: number) {
+  splinters(x: number, z: number, metal = false) {
     for (let i = 0; i < 26; i++) {
       const a = Math.random() * Math.PI * 2, v = 1.5 + Math.random() * 5
-      this.emit({ x, y: 0.4 + Math.random() * 0.6, z, vx: Math.cos(a) * v, vy: 2 + Math.random() * 5, vz: Math.sin(a) * v, max: 0.6 + Math.random() * 0.5, size: 0.08 + Math.random() * 0.14, drag: 1, gravity: 15, from: i % 4 ? WOOD : GOLD, to: i % 4 ? WOOD : GOLD })
+      this.emit({ x, y: 0.4 + Math.random() * 0.6, z, vx: Math.cos(a) * v, vy: 2 + Math.random() * 5, vz: Math.sin(a) * v, max: 0.6 + Math.random() * 0.5, size: 0.08 + Math.random() * 0.14, drag: 1, gravity: 15, from: i % 4 ? (metal ? METAL : WOOD) : metal ? MANA : GOLD, to: i % 4 ? (metal ? METAL : WOOD) : metal ? DEEP : GOLD })
     }
   }
 
@@ -392,6 +422,16 @@ export function makeFireballMesh(): THREE.Object3D {
     m.renderOrder = i
     g.add(m)
   })
+  return g
+}
+
+const ACID_BALL = [
+  { geo: new THREE.IcosahedronGeometry(0.2), mat: ballMat(new THREE.Color(1.6, 3.2, 0.4), 1) },
+  { geo: new THREE.IcosahedronGeometry(0.36), mat: ballMat(new THREE.Color(0.3, 1.3, 0.06), 0.55) },
+]
+export function makeAcidMesh(): THREE.Object3D {
+  const g = new THREE.Group()
+  ACID_BALL.forEach(({ geo, mat }, i) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = i; g.add(m) })
   return g
 }
 

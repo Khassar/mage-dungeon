@@ -4,7 +4,7 @@ export const MAX_LEVEL = 5
 
 /** Заклинания первого уровня. cost — расход маны; у струи он посекундный. */
 export const SPELLS = {
-  fireball: { cost: 4, cooldown: 0.28, speed: 26, radius: 0.32, life: 2, damage: 30, splash: 15, splashRadius: 2.5, knock: 8 },
+  fireball: { cost: 4, cooldown: 0.28, speed: 39, radius: 0.32, life: 2, damage: 30, splash: 15, splashRadius: 2.5, knock: 8 },
   flame: { cost: 30, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
   meteor: { cost: 40, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
   /** Каждая следующая цель получает 90% от предыдущей. */

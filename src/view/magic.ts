@@ -224,4 +224,14 @@ export function wear(root: THREE.Object3D, item: Reward) {
   if (item.id === 'scale_cloak' && cape?.isMesh) {
     cape.material = new THREE.MeshStandardMaterial({ color: 0x2f9c7d, flatShading: true })
   }
+  // Чёрные пластины на голове: гребень и светящиеся прорези.
+  const head = root.getObjectByName('head')
+  if (item.id === 'xeno_carapace' && head) {
+    const plate = new THREE.IcosahedronGeometry(1, 1), slit = new THREE.BoxGeometry(1, 1, 1), parts: Part[] = []
+    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) parts.push(
+      { geo: plate, color: 0x4a5f88, at: [s * (0.52 + i * 0.05), 0.16 + i * 0.2, -0.08 - i * 0.12], rot: [0.5, 0, -s * 0.5], scale: [0.09, 0.2, 0.3] },
+      { geo: slit, color: 0x35ffd0, at: [s * (0.61 + i * 0.05), 0.16 + i * 0.2, 0], rot: [0.5, 0, -s * 0.5], scale: [0.03, 0.05, 0.24], glow: 1.8 },
+    )
+    head.add(new THREE.Mesh(sculpt(parts), tinted()))
+  }
 }

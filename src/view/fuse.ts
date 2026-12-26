@@ -61,7 +61,7 @@ export function fuse(root: THREE.Object3D) {
       if (mat.vertexColors && a.color) { c.r *= a.color.getX(i); c.g *= a.color.getY(i); c.b *= a.color.getZ(i) }
       const lit = shine > 0.01 && !mat.emissiveMap
       if (lit) c.copy(mat.emissive)
-      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b); glow.push(lit ? mat.emissiveIntensity : 0)
+      pos.push(v.x, v.y, v.z); nor.push(n.x, n.y, n.z); col.push(c.r, c.g, c.b); glow.push(lit ? mat.emissiveIntensity : a.glow ? a.glow.getX(i) : 0)
       if (bone >= 0) { si.push(bone, 0, 0, 0); sw.push(1, 0, 0, 0) } else {
         si.push(remap[a.skinIndex.getX(i)], remap[a.skinIndex.getY(i)], remap[a.skinIndex.getZ(i)], remap[a.skinIndex.getW(i)])
         sw.push(a.skinWeight.getX(i), a.skinWeight.getY(i), a.skinWeight.getZ(i), a.skinWeight.getW(i))

@@ -35,6 +35,21 @@ const SETS = {
   reptile_hit: { takes: 2, gain: 0.5 },
   reptile_death: { takes: 2, gain: 0.7 },
   jungle: { takes: 1, gain: 0.2 },
+  xeno_screech: { takes: 3, gain: 0.6 },
+  xeno_hit: { takes: 2, gain: 0.5 },
+  xeno_death: { takes: 2, gain: 0.7 },
+  spitter_growl: { takes: 2, gain: 0.65 },
+  spit: { takes: 2, gain: 0.6 },
+  acid: { takes: 2, gain: 0.55 },
+  spider: { takes: 3, gain: 0.4 },
+  spider_death: { takes: 3, gain: 0.5 },
+  vent: { takes: 2, gain: 0.95 },
+  container: { takes: 2, gain: 0.7 },
+  ship: { takes: 1, gain: 0.2 },
+  heartbeat: { takes: 1, gain: 0.55 },
+  moan: { takes: 2, gain: 0.55 },
+  crawl: { takes: 2, gain: 0.6 },
+  buzz: { takes: 2, gain: 0.3 },
 } as const
 
 export type Sound = keyof typeof SETS
