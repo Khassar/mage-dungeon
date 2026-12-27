@@ -1,5 +1,5 @@
 import { Minimap } from './minimap.ts'
-import type { Reward } from './sim/level.ts'
+import { LEVELS as PLACES, type Reward } from './sim/level.ts'
 import { MAX_LEVEL, SPELLS, SPELL_IDS, spellAt, type Learned, type SpellId, type Spells } from './sim/spells.ts'
 import { DIFFICULTY, TUNING, type Difficulty, type OrbKind, type World } from './sim/world.ts'
 
@@ -243,6 +243,9 @@ export class Hud {
 
   hideCard() { $('card').classList.remove('on') }
 
+  /** Сколько врагов убито за эту игру до нынешнего захода на уровень. */
+  slainBefore = 0
+
   update(world: World, hurt: number, yaw: number, toScreen: (x: number, y: number, z: number) => { x: number; y: number }) {
     for (const n of this.notes) { const at = toScreen(n.x, 2.4, n.z); n.el.style.transform = `translate(${at.x.toFixed(1)}px, ${(at.y - n.row * 26).toFixed(1)}px)` }
     this.labelSkills(world, toScreen)
@@ -260,6 +263,8 @@ export class Hud {
     $('shield').hidden = p.shield <= 0
     bar('shield', Math.ceil(p.shield), S.shield.capacity)
     if (this.shownDifficulty !== world.difficulty) { this.shownDifficulty = world.difficulty; $('difficulty').textContent = DIFFICULTY[world.difficulty].name }
+    $('place').textContent = `Уровень ${PLACES.indexOf(world.level.id) + 1} из ${PLACES.length}: ${world.level.name}`
+    $('slain').textContent = String(this.slainBefore + world.slain)
     const { total } = world
     const { halls } = world.level
     $('foes').textContent = halls && world.hall >= 0 ? `Зал ${world.hall + 1} из ${halls.length}. Врагов осталось: ${world.hallLeft}` : `Врагов убито: ${total - world.alive} / ${total}`

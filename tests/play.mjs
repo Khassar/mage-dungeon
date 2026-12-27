@@ -51,11 +51,7 @@ console.log('смерть и рестарт: ok')
 
 const heard = await page.evaluate('({ loaded: game.sfx.loaded, played: game.sfx.played })')
 for (const [name, n] of Object.entries(heard.loaded)) assert.ok(n >= 1, `нет звука ${name}`)
-for (const name of ['fireball_a', 'explosion', 'step', 'swing', 'hurt', 'defeat']) assert.ok(heard.played[name], `не прозвучал ${name}`)
-await page.keyboard.press('g')
-await page.mouse.down()
-await until('game.sfx.played.fireball_b > 1')
-await page.mouse.up()
+for (const name of ['fireball', 'explosion', 'step', 'swing', 'hurt', 'defeat']) assert.ok(heard.played[name], `не прозвучал ${name}`)
 console.log('звуки: ok', JSON.stringify(heard.played))
 
 // Новые заклинания с клавиатуры: струя держит на месте, метеор падает под курсор.
@@ -94,30 +90,48 @@ await page.keyboard.press('Enter')
 await page.waitForTimeout(400)
 assert.ok(await page.evaluate('game.world === before && game.world.player.orbs.fire === 1'), 'уровень сбросился')
 
-// «Вверх» и «вправо» должны быть вверх и вправо на экране в обоих ракурсах.
-for (const view of ['диагональ', 'прямо']) {
-  for (const [key, ax, ay] of [['w', 0, 1], ['d', 1, 0]]) {
-    const d = await page.evaluate(([key]) => new Promise((done) => {
-      const p = game.world.player, x0 = p.x = p.px = 26, z0 = p.z = p.pz = 121
-      dispatchEvent(new KeyboardEvent('keydown', { code: 'Key' + key.toUpperCase() }))
-      const t = setInterval(() => {
-        const q = game.world.player
-        if (Math.hypot(q.x - x0, q.z - z0) < 1.5) return
-        clearInterval(t)
-        dispatchEvent(new KeyboardEvent('keyup', { code: 'Key' + key.toUpperCase() }))
-        const V = game.view.camera.position.constructor
-        const a = new V(x0, 0, z0).project(game.view.camera), b = new V(q.x, 0, q.z).project(game.view.camera)
-        const w = (b.x - a.x) * game.view.camera.aspect, h = b.y - a.y, l = Math.hypot(w, h)
-        done([w / l, h / l])
-      }, 20)
-    }), [key])
-    assert.ok(d[0] * ax + d[1] * ay > 0.97, `${view}: ${key} уводит в ${d}`)
-    await page.waitForTimeout(300)
-  }
-  await page.keyboard.press('v')
-  await page.waitForTimeout(1500)
+// «Вверх» и «вправо» должны быть вверх и вправо на экране.
+for (const [key, ax, ay] of [['w', 0, 1], ['d', 1, 0]]) {
+  const d = await page.evaluate(([key]) => new Promise((done) => {
+    const p = game.world.player, x0 = p.x = p.px = 26, z0 = p.z = p.pz = 121
+    dispatchEvent(new KeyboardEvent('keydown', { code: 'Key' + key.toUpperCase() }))
+    const t = setInterval(() => {
+      const q = game.world.player
+      if (Math.hypot(q.x - x0, q.z - z0) < 1.5) return
+      clearInterval(t)
+      dispatchEvent(new KeyboardEvent('keyup', { code: 'Key' + key.toUpperCase() }))
+      const V = game.view.camera.position.constructor
+      const a = new V(x0, 0, z0).project(game.view.camera), b = new V(q.x, 0, q.z).project(game.view.camera)
+      const w = (b.x - a.x) * game.view.camera.aspect, h = b.y - a.y, l = Math.hypot(w, h)
+      done([w / l, h / l])
+    }, 20)
+  }), [key])
+  assert.ok(d[0] * ax + d[1] * ay > 0.97, `${key} уводит в ${d}`)
+  await page.waitForTimeout(300)
 }
-console.log('направления в обоих ракурсах: ok')
+console.log('направления: ok')
+
+// Слева сверху: уровень, сложность и убитые за всю игру; на новом уровне счёт продолжается.
+const status = () => page.evaluate(`document.getElementById('status').innerText`)
+const lines = (await status()).split('\n')
+assert.deepEqual(lines.slice(0, 2), ['Уровень 1 из 7: Подземелье', 'Сложность: ' + await page.evaluate(`document.getElementById('difficulty').textContent`)])
+const before = +/^Всего убито врагов: (\d+)$/.exec(lines[2])[1]
+await page.keyboard.press('F1')
+await until(`game.world !== before && game.world.level.id === 'dungeon'`)
+await page.evaluate(`game.world.kill(game.world.enemies.find((e) => e.kind === 'skeleton'), 1, 0, 1)`)
+await until(`document.getElementById('slain').textContent === '${before + 1}'`)
+await page.keyboard.press('F2')
+await until(`document.getElementById('place').textContent === 'Уровень 2 из 7: ' + game.world.level.name && document.getElementById('slain').textContent === '${before + 1}'`)
+console.log('уровень и счёт убитых: ok')
+
+// Подсказка под картой говорит, что сделает Tab.
+const hint = () => page.evaluate(`document.getElementById('map-hint').innerText`)
+assert.equal(await hint(), 'Tab — развернуть карту')
+await page.keyboard.press('Tab')
+assert.equal(await hint(), 'Tab — свернуть карту')
+await page.keyboard.press('Tab')
+assert.equal(await hint(), 'Tab — развернуть карту')
+console.log('подсказка у карты: ok')
 
 await page.goto('http://localhost:5173/?manual')
 await page.waitForFunction('window.game')

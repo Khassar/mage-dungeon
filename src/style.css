@@ -93,14 +93,18 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 .label span { display: block; width: max-content; transform: translate(-50%, -100%); font-size: 18px; color: #ffe2a8; text-shadow: 0 0 4px #000, 0 1px 3px #000, 0 0 12px #000; }
 @keyframes appear { from { opacity: 0; } }
 #power { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; color: #ff7ab0; text-shadow: 0 1px 4px #000; }
-#help { position: absolute; left: 24px; top: 20px; font-size: 13px; opacity: .75; text-shadow: 0 1px 4px #000; }
-#help b { color: #ffb45a; font-weight: normal; }
+#status { position: absolute; left: 24px; top: 20px; font-size: 15px; line-height: 1.45; text-shadow: 0 1px 4px #000, 0 0 3px #000; }
+#place { font-size: 18px; color: #ffb45a; }
 #map { position: absolute; }
 #map.small { top: 76px; right: 24px; width: 216px; height: 176px; background: rgb(8 5 10 / .55); border: 2px solid #6b5337; border-radius: 6px; }
 /* Большая карта лежит поверх игры, но под полосками и умениями. */
 #map.large { inset: 0; z-index: -1; width: 100%; height: 100%; background: rgb(5 3 10 / .5); }
+#map-hint { position: absolute; top: 260px; right: 24px; box-sizing: border-box; width: 220px; padding: 3px 0; text-align: center; font-size: 13px; background: rgb(8 5 10 / .7); border-radius: 6px; }
+#map-hint b { color: #ffb45a; font-weight: normal; }
+#map-hint:has(+ #map.large) .open, #map-hint:has(+ #map.small) .close { display: none; }
+#map-hint:has(+ #map.large) { top: 76px; }
 /* Карточка награды занимает то же место. */
-#map.small:has(+ #card.on) { visibility: hidden; }
+#map.small:has(+ #card.on), #map-hint:has(+ #map + #card.on) { visibility: hidden; }
 #toast { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); font-size: 18px; color: #ffb45a; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity .4s; }
 #toast.on { opacity: 1; }
 #card { position: absolute; right: 24px; top: 60px; width: 320px; padding: 16px 20px; text-align: center; background: rgb(20 12 8 / .88); border: 2px solid #b08a4e; border-radius: 8px; opacity: 0; transform: translateY(-14px); transition: opacity .4s, transform .4s; }
@@ -117,4 +121,3 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #screen.off { opacity: 0; }
 #screen h1 { margin: 0; font-size: 56px; font-weight: normal; letter-spacing: .04em; color: #ffb45a; text-shadow: 0 0 30px #c2410c; }
 #screen p { margin: 12px 0 0; font-size: 18px; }
-@media (max-width: 1100px) { #help { display: none; } }

@@ -400,6 +400,8 @@ export class World {
   orbs: Orb[] = []
   /** Навыки, которые лежат в начале уровня. */
   skills: Skill[] = []
+  /** Сколько врагов герой убил в этом мире. */
+  slain = 0
   crystals: { x: number; z: number; charge: number }[]
   /** Номер кристалла, из которого маг сейчас тянет ману, или -1. */
   draining = -1
@@ -1280,6 +1282,7 @@ export class World {
       this.events.push({ type: 'sourceBreak', id: e.id })
       return
     }
+    if (counted(e)) this.slain++
     e.state = 'dead'; e.timer = 0
     // Большой враг падает на месте: там появится сфера.
     e.vx = T.loot ? 0 : dx * knock

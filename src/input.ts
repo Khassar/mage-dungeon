@@ -9,7 +9,6 @@ export class Controls {
   /** Первым узнаёт о нажатии; true — больше никому его не отдавать. */
   onKey = (_code: string) => false
   onRestart = () => {}
-  onToggleView = () => {}
   onMute = () => {}
   /** Цифра: номер карточки в открытом окне. */
   onDigit = (_n: number) => {}
@@ -17,7 +16,6 @@ export class Controls {
   onLevel = (_n: number) => {}
   onEscape = () => {}
   onMap = () => {}
-  onNextSound = () => {}
   /** F10 для проверки: всё, что герой собрал бы на прошлых уровнях. */
   onCatchUp = () => {}
   /** F9 для проверки: прокачать все заклинания до предела. */
@@ -42,9 +40,7 @@ export class Controls {
       if (!e.repeat && this.onKey(e.code)) { if (e.code === 'Space') this.keys.delete(e.code); e.preventDefault(); return }
       if (secret && plain && !e.repeat) { const n = +secret[1]; if (n === 9) this.onMaxOut(); else if (n === 10) this.onCatchUp(); else this.onLevel(n) }
       if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) this.onRestart()
-      if (e.code === 'KeyV' && !e.repeat) this.onToggleView()
       if (e.code === 'KeyM' && !e.repeat) this.onMute()
-      if (e.code === 'KeyG' && !e.repeat) this.onNextSound()
       if (e.code === 'Escape' && !e.repeat) this.onEscape()
       if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) this.onMap() }
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)

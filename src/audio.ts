@@ -1,9 +1,7 @@
 /** Звук: пространственный, с приглушением за стенами. Файлы лежат в public/sfx/<имя>_<номер>.mp3. */
 
 const SETS = {
-  fireball_a: { takes: 4, gain: 0.55 },
-  fireball_b: { takes: 4, gain: 0.55 },
-  fireball_c: { takes: 4, gain: 0.55 },
+  fireball: { takes: 4, gain: 0.55 },
   explosion: { takes: 4, gain: 0.85 },
   bone_hit: { takes: 4, gain: 0.5 },
   bone_death: { takes: 4, gain: 0.7 },
@@ -99,11 +97,6 @@ const SETS = {
 } as const
 
 export type Sound = keyof typeof SETS
-export const FIREBALL_SOUNDS: { set: Sound; label: string }[] = [
-  { set: 'fireball_a', label: 'резкий хлопок' },
-  { set: 'fireball_b', label: 'ретро, 90-е' },
-  { set: 'fireball_c', label: 'глубокий гул' },
-]
 
 interface Take { buffer: AudioBuffer; start: number; norm: number }
 interface PlayOptions { x?: number; z?: number; delay?: number; pitch?: number; volume?: number }
@@ -131,7 +124,6 @@ function analyse(buffer: AudioBuffer): Take {
 
 export class Sfx {
   muted = false
-  fireball = 0
   /** Сколько раз звук реально запускался — для проверок. */
   readonly played: Partial<Record<Sound, number>> = {}
   private ctx = new AudioContext()

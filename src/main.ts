@@ -1,4 +1,4 @@
-import { FIREBALL_SOUNDS, Sfx, type Sound } from './audio.ts'
+import { Sfx, type Sound } from './audio.ts'
 import { Hud, spellName } from './hud.ts'
 import { Controls } from './input.ts'
 import { LEVELS, lookAt, type EnemyKind, type LevelId } from './sim/level.ts'
@@ -58,6 +58,7 @@ async function main() {
   const start = (id: LevelId, carry?: Carry) => {
     clearTimeout(travel)
     travel = 0
+    hud.slainBefore += world.slain
     world = new World(seed(), id, carry, difficulty)
     entry = world.carry
     view.setWorld(world)
@@ -77,7 +78,7 @@ async function main() {
   const newGame = () => {
     hush()
     hud.hideCard()
-    hud.askDifficulty((d) => { difficulty = d; controls.forget(); start('dungeon') })
+    hud.askDifficulty((d) => { difficulty = d; controls.forget(); start('dungeon'); hud.slainBefore = 0 })
   }
   controls.onRestart = () => {
     // Посреди боя Enter ничего не делает: только после гибели или победы на последнем уровне.
@@ -91,7 +92,6 @@ async function main() {
     travel = window.setTimeout(() => { start(id, carry); hud.toast(world.level.name) }, FADE)
   }
 
-  controls.onToggleView = () => { view.toggleYaw(); hud.toast(view.yaw ? 'Ракурс: по диагонали' : 'Ракурс: прямо') }
   controls.onMute = () => { sfx.toggleMute(); hud.toast(sfx.muted ? 'Звук выключен' : 'Звук включён') }
   controls.onKey = (code) => hud.lessonKey(code)
   controls.onMap = () => { if (!hud.choosing) hud.map.toggle() }
@@ -126,12 +126,6 @@ async function main() {
     sfx.play('upgrade', { pitch: 0 })
     hud.toast('Все заклинания прокачаны на максимум', 3500)
   }
-  controls.onNextSound = () => {
-    sfx.fireball = (sfx.fireball + 1) % FIREBALL_SOUNDS.length
-    const s = FIREBALL_SOUNDS[sfx.fireball]
-    sfx.play(s.set)
-    hud.toast(`Звук фаербола ${sfx.fireball + 1}: ${s.label}`)
-  }
 
   let walked = 0
   const sounds = (events: GameEvent[]) => {
@@ -148,7 +142,7 @@ async function main() {
       const pos = at ? { x: at.x, z: at.z } : 'x' in ev ? { x: ev.x, z: ev.z } : {}
       const voice = VOICE[at?.kind ?? 'skeleton']
       switch (ev.type) {
-        case 'cast': sfx.play(FIREBALL_SOUNDS[sfx.fireball].set); break
+        case 'cast': sfx.play('fireball'); break
         case 'explode': sfx.play('explosion', { ...pos, pitch: 0.1 }); break
         case 'enemyNotice': sfx.play(voice.notice, { ...pos, pitch: 0.14 }); break
         case 'enemyHit': sfx.play(voice.hit, { ...pos, pitch: 0.1 }); break
@@ -181,7 +175,7 @@ async function main() {
         case 'globeCast': sfx.play('globe', { pitch: 0.08 }); break
         case 'globeEnd': sfx.play('lightning', { ...pos, volume: 0.5, pitch: 0.15 }); break
         case 'hydraRise': sfx.play('hydra', { ...pos, pitch: 0.08 }); break
-        case 'hydraShot': sfx.play(FIREBALL_SOUNDS[sfx.fireball].set, { ...pos, volume: 0.6, pitch: 0.1 }); break
+        case 'hydraShot': sfx.play('fireball', { ...pos, volume: 0.6, pitch: 0.1 }); break
         case 'meteorCast': sfx.play('meteor_fall', pos); break
         case 'meteorLand': sfx.play('meteor_hit', pos); break
         case 'chestHit': sfx.play(crate, { ...pos, volume: 0.35, pitch: 0.2 }); break
@@ -301,7 +295,7 @@ async function main() {
     while (acc >= STEP) { advance(STEP); acc -= STEP }
     hurt *= Math.exp(-dt * 3)
     view.render(dt, acc / STEP, controls.pointer, controls.zoom)
-    hud.update(world, hurt, view.heading, toScreen)
+    hud.update(world, hurt, view.yaw, toScreen)
   }
 
   addEventListener('resize', () => { if (hud.paused) view.render(0, 1, controls.pointer, controls.zoom) })
@@ -319,7 +313,7 @@ async function main() {
             for (; i < Math.round((n * (f + 1)) / frames); i++) advance(STEP)
             view.render(seconds / frames, 1, controls.pointer, controls.zoom)
           }
-          hud.update(world, hurt, view.heading, toScreen)
+          hud.update(world, hurt, view.yaw, toScreen)
         },
       },
     })

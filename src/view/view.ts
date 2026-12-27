@@ -161,8 +161,7 @@ export class GameView {
   private channelling = false
   private focus = new THREE.Vector3()
   /** Поворот камеры вокруг вертикали: по диагонали, как в Nox, либо вдоль стен. */
-  yaw = DIAGONAL
-  private yawNow = DIAGONAL
+  readonly yaw = DIAGONAL
   private shake = 0
   private castHold = 0
   private torchClock = 0
@@ -655,16 +654,10 @@ export class GameView {
     this.mage.mixer.update(dt)
   }
 
-  /** Поворот камеры прямо сейчас, с учётом плавного разворота. */
-  get heading() { return this.yawNow }
-
-  toggleYaw() { this.yaw = this.yaw ? 0 : DIAGONAL }
-
   private updateCamera(dt: number, x: number, z: number, pointer: THREE.Vector2, zoom: number) {
     // Камера чуть выглядывает в сторону прицела.
     const k = 1 - Math.exp(-dt * 7)
-    this.yawNow += (this.yaw - this.yawNow) * k
-    const c = Math.cos(this.yawNow), n = Math.sin(this.yawNow)
+    const c = Math.cos(this.yaw), n = Math.sin(this.yaw)
     const ax = pointer.x * 2.6, az = -pointer.y * 2
     this.focus.x += (x + ax * c + az * n - this.focus.x) * k
     this.focus.z += (z - ax * n + az * c - this.focus.z) * k
@@ -861,7 +854,7 @@ export class GameView {
     for (const [portal, shown] of [[this.world.portal, this.portal], [this.world.gate, this.gate]] as const) {
       const near = !!portal && Math.hypot(portal.x - px, portal.z - pz) < 40
       const seen = near && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => level.grid.lineOfSight(p.x, p.z, portal.x + a, portal.z + b))
-      shown.update(portal, this.time, this.yawNow, seen)
+      shown.update(portal, this.time, this.yaw, seen)
       if (!portal || !near) continue
       if (Math.random() < dt * 40) this.effects.portal(portal.x, portal.z)
       lights.push({ x: portal.x, z: portal.z, color: PORTAL_LIGHT, intensity: 2.4 * Math.min(1, portal.t) + 0.2 * Math.sin(this.time * 9), radius: 12 })
@@ -918,7 +911,7 @@ export class GameView {
       const k = Math.min(1, m.t / M.delay)
       // Летит из-за верхнего края экрана, разгоняясь.
       const h = 1 - k * k, away = h * 7
-      const x = m.x - Math.sin(this.yawNow) * away, y = 0.7 + h * 17, z = m.z - Math.cos(this.yawNow) * away
+      const x = m.x - Math.sin(this.yaw) * away, y = 0.7 + h * 17, z = m.z - Math.cos(this.yaw) * away
       v.rock.position.set(x, y, z)
       v.rock.rotation.set(this.time * 5, this.time * 3, 0)
       v.fill.scale.setScalar(Math.max(0.01, M.radius * k))
@@ -966,7 +959,7 @@ export class GameView {
       let s = this.skills.get(k.spell)
       if (!s) { s = makeSkill(k.spell as Parameters<typeof makeSkill>[0]); this.skills.set(k.spell, s); this.scene.add(s.mesh) }
       s.mesh.position.set(k.x, 0, k.z)
-      s.update(this.time, Math.min(1, k.t / 0.4), this.yawNow)
+      s.update(this.time, Math.min(1, k.t / 0.4), this.yaw)
       if (Math.random() < 0.25) this.effects.glint(k.x, k.z, SKILL_LIGHT[k.spell as keyof typeof SKILL_LIGHT])
     }
     for (const [id, s] of this.skills) if (!skills.some((k) => k.spell === id)) { this.scene.remove(s.mesh); this.skills.delete(id) }

@@ -253,6 +253,14 @@ test('зажатая клавиша повторяет заклинание, к�
   assert.ok(far.n >= 1 && far.n <= 2, `телепорт: ${far.n}`)
 })
 
+test('счёт убитых: каждый враг один раз, источники и турели не в счёт', () => {
+  const w = new World(1, 'city')
+  assert.equal(w.slain, 0)
+  const was = w.alive
+  for (const kind of ['trooper', 'turret', 'sergeant'] as const) (w as any).kill(w.enemies.find((e) => e.kind === kind), 0, 0, 0)
+  assert.deepEqual([w.slain, was - w.alive], [2, 2])
+})
+
 test('пока клавишу держат без маны, отказ звучит изредка', () => {
   const { w } = duel('goblin', 8)
   let n = 0
