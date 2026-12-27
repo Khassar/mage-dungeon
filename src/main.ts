@@ -116,6 +116,14 @@ async function main() {
     sfx.play('reward', { pitch: 0 })
     hud.toast(`Бонусы прошлых уровней: сфер ${got.orbs + got.life}, улучшений ${got.upgrades}`, 3500)
   }
+  // Тоже для проверки: все заклинания сразу на последнем уровне.
+  controls.onMaxOut = () => {
+    if (travel || hud.paused || world.player.dead) return
+    if (!world.maxOut()) { hud.toast('Все заклинания уже прокачаны на максимум'); return }
+    entry = world.carry
+    sfx.play('upgrade', { pitch: 0 })
+    hud.toast('Все заклинания прокачаны на максимум', 3500)
+  }
   controls.onNextSound = () => {
     sfx.fireball = (sfx.fireball + 1) % FIREBALL_SOUNDS.length
     const s = FIREBALL_SOUNDS[sfx.fireball]

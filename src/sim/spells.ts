@@ -4,8 +4,8 @@ export const MAX_LEVEL = 5
 
 /** Заклинания первого уровня. cost — расход маны; у струи он посекундный. */
 export const SPELLS = {
-  fireball: { cost: 4, cooldown: 0.28, speed: 39, radius: 0.32, life: 2, damage: 30, splash: 15, splashRadius: 2.5, knock: 8 },
-  flame: { cost: 30, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
+  fireball: { cost: 4, cooldown: 0.28, speed: 39, radius: 0.32, life: 2, damage: 30, splash: 15, splashRadius: 1.25, knock: 8 },
+  flame: { cost: 39, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
   meteor: { cost: 40, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
   /** Каждая следующая цель получает 90% от предыдущей. */
   lightning: { cost: 25, cooldown: 0.7, damage: 156, falloff: 0.9, targets: 6, range: 22, aim: 6, jump: 7.5 },
@@ -21,12 +21,12 @@ export const SPELLS = {
 export type Spells = typeof SPELLS
 
 /** Что прибавляет каждый следующий уровень. Стоимость растёт у всех. Список — прибавка на 2-м, 3-м, 4-м и 5-м уровнях. */
-const GROWTH: { [K in SpellId]: { cost: number } & Partial<Record<keyof Spells[K], number | number[]>> } = {
-  fireball: { cost: 1, damage: 8, splash: 4, splashRadius: 0.25 },
-  flame: { cost: 4, dps: 45, range: 0.9, halfWidth: 0.1 },
+const GROWTH: { [K in SpellId]: { cost: number | number[] } & Partial<Record<keyof Spells[K], number | number[]>> } = {
+  fireball: { cost: 1, damage: 8, splash: 4, splashRadius: 0.125 },
+  flame: { cost: [5, 5, 6, 5], dps: [60, 100, 140, 180], range: 2.31, halfWidth: 0.1 },
   meteor: { cost: 5, radius: 0.6, cooldown: -0.25 },
   lightning: { cost: 4, damage: 33, targets: 3 },
-  shield: { cost: 5, capacity: [40, 60, 80, 100] },
+  shield: { cost: 5, capacity: [40, 70, 115, 150] },
   teleport: { cost: 3, wave: 25, waveRadius: 0.6, cooldown: -0.08 },
   hydra: { cost: 8, damage: 10, splash: 5, every: -0.125 },
   /** Каждый следующий уровень даёт больше предыдущего. */

@@ -937,7 +937,7 @@ test('сфера здоровья: +10 к пределу навсегда, и н
 })
 
 test('силовое поле растёт всё быстрее: +40, +60, +80, +100', () => {
-  assert.deepEqual([1, 2, 3, 4, 5].map((l) => spellAt('shield', l).capacity), [80, 120, 180, 260, 360])
+  assert.deepEqual([1, 2, 3, 4, 5].map((l) => spellAt('shield', l).capacity), [80, 120, 190, 305, 455])
 })
 
 test('навыки: закрыты с начала, лежат у входа на своих уровнях и открываются подбором', () => {
@@ -1466,4 +1466,14 @@ test('громила, увидев героя, сразу бросает яйц�
     assert.ok(first > 0 && first < 1.1, `первое яйцо через ${first} с`)
     assert.ok(Math.hypot(e.x - x, e.z - z) < 0.5, `сдвинулся на ${Math.hypot(e.x - x, e.z - z)} м`)
   }
+})
+
+test('клавиша O: все заклинания открыты и на пятом уровне, повтор ничего не меняет', () => {
+  const w = new World(1, 'jungle')
+  assert.equal(w.maxOut(), true)
+  assert.ok(SPELL_IDS.every((s) => w.player.levels[s] === MAX_LEVEL) && w.skills.length === 0)
+  assert.deepEqual([w.spells.flame.dps, w.spells.flame.cost], [630, 60])
+  assert.ok(Math.abs(w.spells.flame.range - 14.1 * 1.4) < 0.01)
+  assert.equal(w.maxOut(), false)
+  assert.deepEqual(new World(1, 'ship', w.carry).player.levels, w.player.levels)
 })

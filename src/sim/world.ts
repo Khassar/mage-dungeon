@@ -495,6 +495,17 @@ export class World {
     return { orbs, life, upgrades }
   }
 
+  /** Для проверки: все заклинания открыты и прокачаны до предела. false — уже так и есть. */
+  maxOut(): boolean {
+    const p = this.player
+    if (p.dead || SPELL_IDS.every((s) => p.levels[s] === MAX_LEVEL)) return false
+    for (const s of SPELL_IDS) p.levels[s] = MAX_LEVEL
+    this.skills = []
+    this.spells = spellsAt(p.levels)
+    p.mana = this.maxMana
+    return true
+  }
+
   /** Герой надевает вещь. false — такая у него уже есть. */
   private take(item: Reward): boolean {
     const p = this.player

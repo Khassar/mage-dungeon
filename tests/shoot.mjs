@@ -24,6 +24,7 @@ const HELP = `
   const ring = (kind, n, r, from = 0, arc = 6.283) => Array.from({ length: n }, (_, i) => [kind, Math.sin(from + (i / n) * arc) * (r + (i % 3)), Math.cos(from + (i / n) * arc) * (r + (i % 3))])
 `
 const SCENES = {
+  flame5: `G.start('hive', { ...G.world.carry, levels: { ...G.world.carry.levels, flame: 5 } }); const w = G.world, g = w.level.gate; w.enemies.length = 1; G.view.setWorld(w); stand(g.x + 9, g.z + 7, { mana: 1e4 }); mouse(420, 150); G.run(0.4, 4); key('KeyQ'); G.run(1.3, 40)`,
   start: 'G.run(0.5)',
   // Силовое поле: в покое, под ударами, в момент разрушения.
   shield: `G.world.enemies.length = 1; key('Space'); G.run(1.2, 20)`,

@@ -16,6 +16,8 @@ export class Controls {
   onMap = () => {}
   onNextSound = () => {}
   onCatchUp = () => {}
+  /** O: прокачать все заклинания до предела. */
+  onMaxOut = () => {}
   private keys = new Set<string>()
   /** Нажатое с прошлого шага: короткое касание не потеряется, даже если кадр был долгим. */
   private tapped = new Set<string>()
@@ -34,6 +36,7 @@ export class Controls {
       if (e.code === 'KeyV' && !e.repeat) this.onToggleView()
       if (e.code === 'KeyM' && !e.repeat) this.onMute()
       if (e.code === 'KeyG' && !e.repeat) this.onNextSound()
+      if (e.code === 'KeyO' && !e.repeat && !e.metaKey && !e.ctrlKey) this.onMaxOut()
       if (e.code === 'KeyP' && !e.repeat && !e.metaKey && !e.ctrlKey) this.onCatchUp()
       if (e.code === 'Escape' && !e.repeat) this.onEscape()
       if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) this.onMap() }
