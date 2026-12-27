@@ -201,8 +201,6 @@ export const TUNING = {
   bossOrbs: 3,
   /** Источник каждые every секунд рождает batch врагов, пока рядом не наберётся brood; first — сколько вылезает сразу; imps — доля бесов. */
   source: { every: 0.45, batch: 2, brood: 36, first: 12, imps: 0.35, rise: 0.8, bury: 7 },
-  /** Метеор убивает на месте всех, кроме мини-боссов и источников: им — столько урона. */
-  meteorHeavy: 456,
   /** Навык, лежащий в начале уровня: gap — как далеко от героя; first — то же для самого первого: он сам подлетает к герою. magnet и pickup — откуда тянется и где подбирается. */
   skill: { gap: 6.5, first: 3.4, apart: 4, magnet: 4, pickup: 1.1, wait: 0.7 },
   /**
@@ -266,7 +264,7 @@ export interface Enemy extends Body {
 const CROWD = 5
 /** С этого числа начинаются номера выводков, которые принадлежат громилам, а не гнёздам. */
 const BROOD = 1000
-/** Мини-боссы и источники: метеор их не убивает, а толпа и взрывы не сдвигают. */
+/** Мини-боссы, источники и турели: толпа и взрывы их не сдвигают. */
 export const boss = (kind: EnemyKind) => BOSSES.includes(kind)
 export const heavy = (kind: EnemyKind) => boss(kind) || kind === 'source' || kind === 'turret'
 /** Железо в счёт врагов не идёт: источники и турели. */
@@ -991,8 +989,7 @@ export class World {
       for (const e of this.enemies) {
         if (absent(e) || !hit(e, TUNING.enemies[e.kind].radius * 0.5)) continue
         const dx = e.x - m.x, dz = e.z - m.z, d = Math.hypot(dx, dz) || 1
-        if (heavy(e.kind)) this.hurtEnemy(e, TUNING.meteorHeavy, dx / d, dz / d)
-        else this.kill(e, dx / d, dz / d, M.knock)
+        this.hurtEnemy(e, M.damage, dx / d, dz / d, M.knock)
       }
       return false
     })
@@ -1225,8 +1222,8 @@ export class World {
     }
   }
 
-  private hurtEnemy(e: Enemy, dmg: number, dx: number, dz: number) {
-    const T = TUNING.enemies[e.kind], knock = this.spells.fireball.knock, rest = this.guard(e, dmg, dx, dz)
+  private hurtEnemy(e: Enemy, dmg: number, dx: number, dz: number, knock = this.spells.fireball.knock) {
+    const T = TUNING.enemies[e.kind], rest = this.guard(e, dmg, dx, dz)
     e.hp -= rest
     if (e.hp <= 0) { this.kill(e, dx, dz, knock); return }
     if (e.kind === 'source') { this.wake(e); this.events.push({ type: 'sourceHit', id: e.id }); return }

@@ -6,17 +6,18 @@ export const MAX_LEVEL = 5
 export const SPELLS = {
   fireball: { cost: 4, cooldown: 0.28, speed: 39, radius: 0.32, life: 2, damage: 30, splash: 15, splashRadius: 1.25, knock: 8 },
   flame: { cost: 39, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
-  meteor: { cost: 40, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
+  /** Метеор ранит всех в круге radius одинаково: damage, хоть по обычному врагу, хоть по боссу. */
+  meteor: { cost: 60, damage: 220, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
   /** Каждая следующая цель получает 90% от предыдущей. */
   lightning: { cost: 25, cooldown: 0.7, damage: 156, falloff: 0.9, targets: 6, range: 22, aim: 6, jump: 7.5 },
   /** Силовое поле держится, пока не примет capacity урона. */
-  shield: { cost: 30, cooldown: 1, capacity: 80 },
+  shield: { cost: 30, cooldown: 4, capacity: 80 },
   /** Перенос к курсору, но не дальше range и не сквозь стены. wave — урон волны в точке прибытия: появляется со второго уровня. */
   teleport: { cost: 20, cooldown: 0.6, range: 30, wave: 0, waveRadius: 2.5 },
   /** Огненная гидра стоит на месте life секунд и раз в every секунд бросает фаербол в ближайшего врага не дальше range. reach — как далеко её можно призвать. */
-  hydra: { cost: 40, cooldown: 1, damage: 30, splash: 15, splashRadius: 2.5, every: 1, life: 40, range: 20, reach: 26 },
+  hydra: { cost: 60, cooldown: 1, damage: 30, splash: 15, splashRadius: 2.5, every: 1, life: 40, range: 20, reach: 26 },
   /** Шаровая молния летит по прямой и бьёт всех ближе radius: каждому dps урона в секунду. power — весь её запас урона: чем меньше осталось, тем меньше шар и радиус. */
-  globe: { cost: 60, cooldown: 1.33, power: 1800, dps: 288, radius: 5, speed: 7.5, life: 8, tick: 0.1 },
+  globe: { cost: 120, cooldown: 2.66, power: 2520, dps: 403, radius: 5, speed: 5.7, life: 8, tick: 0.1 },
 }
 export type Spells = typeof SPELLS
 
@@ -25,13 +26,13 @@ const GROWTH: { [K in SpellId]: { cost: number | number[] } & Partial<Record<key
   fireball: { cost: 1, damage: 8, splash: 4, splashRadius: 0.125 },
   /** Струя с уровнем длиннее, но расходится под чуть меньшим углом. */
   flame: { cost: [5, 5, 6, 5], dps: [48, 80, 112, 144], range: 2.31, halfWidth: 0.056875, spread: -0.004125 },
-  meteor: { cost: 5, radius: 0.6, cooldown: -0.25 },
+  meteor: { cost: [20, 20, 25, 25], damage: [100, 130, 190, 260], radius: 0.6, cooldown: -0.25 },
   lightning: { cost: 4, damage: 33, targets: 3 },
   shield: { cost: 5, capacity: [40, 70, 115, 150] },
   teleport: { cost: 3, wave: 25, waveRadius: 0.6, cooldown: -0.08 },
-  hydra: { cost: 8, damage: 10, splash: 5, every: -0.125 },
+  hydra: { cost: [12, 13, 12, 13], damage: 10, splash: 5, every: -0.125 },
   /** Каждый следующий уровень даёт больше предыдущего. */
-  globe: { cost: 8, power: [600, 800, 1000, 1200], dps: [48, 64, 80, 96], radius: [0.3, 0.4, 0.5, 0.6] },
+  globe: { cost: 16, power: [840, 1120, 1400, 1680], dps: [67, 90, 112, 134], radius: [0.3, 0.4, 0.5, 0.6] },
 }
 
 export type Levels = Record<SpellId, number>

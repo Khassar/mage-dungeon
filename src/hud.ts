@@ -21,7 +21,7 @@ type Rows<K extends SpellId> = [string, (s: Spells[K]) => string][]
 const SPELL: { [K in SpellId]: { slot: string; icon: string; name: string; rows: Rows<K> } } = {
   fireball: { slot: 'skill-fire', icon: '🔥', name: 'Фаербол', rows: [['Урон', (s) => num(s.damage)], ['Урон рядом', (s) => num(s.splash)], ['Радиус', (s) => num(s.splashRadius)]] },
   flame: { slot: 'skill-flame', icon: '🐉', name: 'Огненное дыхание', rows: [['Урон в сек.', (s) => num(s.dps)], ['Длина', (s) => num(s.range)]] },
-  meteor: { slot: 'skill-meteor', icon: '☄️', name: 'Метеор', rows: [['Радиус', (s) => num(s.radius)], ['Перезарядка', (s) => `${num(s.cooldown)} с`]] },
+  meteor: { slot: 'skill-meteor', icon: '☄️', name: 'Метеор', rows: [['Урон', (s) => num(s.damage)], ['Радиус', (s) => num(s.radius)], ['Перезарядка', (s) => `${num(s.cooldown)} с`]] },
   lightning: { slot: 'skill-lightning', icon: '⚡', name: 'Молния', rows: [['Урон', (s) => num(s.damage)], ['Целей', (s) => num(s.targets)]] },
   shield: { slot: 'skill-shield', icon: '🛡️', name: 'Силовое поле', rows: [['Прочность', (s) => num(s.capacity)]] },
   teleport: { slot: 'skill-teleport', icon: '🌀', name: 'Телепорт', rows: [['Урон волны', (s) => (s.wave ? num(s.wave) : 'нет')], ['Радиус', (s) => (s.wave ? num(s.waveRadius) : 'нет')]] },
@@ -31,7 +31,7 @@ const SPELL: { [K in SpellId]: { slot: string; icon: string; name: string; rows:
 /** Знакомство с найденным навыком: клавиша, что делает и против кого хорош. */
 const LESSON: Record<Learned, { key: string; code: string; text: string; against: string }> = {
   flame: { key: 'Держите Q', code: 'KeyQ', text: 'Маг стоит на месте и поливает всё перед собой огнём. Пламя бьёт сразу всех, кто в него попал.', against: 'толпы, бегущей прямо на вас' },
-  meteor: { key: 'Нажмите E', code: 'KeyE', text: 'На место курсора падает горящий камень. Обычных врагов он убивает сразу, боссов сильно ранит.', against: 'больших скоплений врагов' },
+  meteor: { key: 'Нажмите E', code: 'KeyE', text: 'На место курсора падает горящий камень. Обычных врагов он убивает сразу, а с прокачкой — и самых крепких.', against: 'больших скоплений врагов' },
   globe: { key: 'Нажмите C', code: 'KeyC', text: `Шар энергии медленно летит туда, куда вы целитесь, и бьёт током всех рядом. Его запас — ${SPELLS.globe.power} урона: чем больше он потратил, тем меньше становится.`, against: 'толпы, растянувшейся вдоль улицы' },
   hydra: { key: 'Нажмите R', code: 'KeyR', text: `Под курсором на ${SPELLS.hydra.life} секунд вырастает гидра и сама бросает фаерболы в ближайшего врага. Одновременно их может быть до ${TUNING.hydras.max}.`, against: 'волн врагов, пока вы уворачиваетесь' },
   lightning: { key: 'Нажмите F', code: 'KeyF', text: `Разряд бьёт врага у курсора и перескакивает на соседних, всего до ${spellAt('lightning', 1).targets} целей.`, against: 'небольших групп' },

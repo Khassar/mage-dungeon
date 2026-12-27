@@ -90,6 +90,7 @@ const SCALE: Record<EnemyKind, number> = { skeleton: SMALL, goblin: GOBLIN_SCALE
 /** Из кого летят кости и у кого кровь красная; у остальных она зелёная. */
 const BONY: EnemyKind[] = ['skeleton', 'knight'], RED: EnemyKind[] = ['goblin', 'imp', 'arachnid', 'trooper', 'sergeant']
 /** Машины не кровоточат: из них летят искры. */
+const SHARP = 60
 const STEEL: EnemyKind[] = ['turret', 'tank', 'santa']
 /** Во сколько раз силовое поле врага больше, чем у мага, и на каком расстоянии от него вспыхивают удары. */
 const FIELD: Partial<Record<EnemyKind, [number, number]>> = { arachnid: [2, 2.4], sergeant: [1.45, 1.6], santa: [3.7, 4.2] }
@@ -99,6 +100,7 @@ interface EnemyView {
   bar: THREE.Group; fill: THREE.Mesh; armor: THREE.Mesh | null; field: ForceField | null; flash: number; tint: THREE.Color; anim: string; deadFor: number
   /** Время, на которое отстала поза: дальних в большой толпе двигаем через кадр. */
   lag: number
+  meshes: THREE.Mesh[]; near: boolean
 }
 
 export class GameView {
@@ -114,6 +116,10 @@ export class GameView {
   private look: LevelId = 'dungeon'
   private frame = 0
   private crowd = 0
+  /** Ближе этого враги в толпе прорисованы полностью; граница сама подстраивается, чтобы таких было не больше SHARP. */
+  private sharp = 12
+  private detailed = 0
+  private packed = false
   private sky = new THREE.HemisphereLight()
   private effects = new Effects()
   private sun = new THREE.DirectionalLight(0xb9c4ff, 0.55)
@@ -365,6 +371,8 @@ export class GameView {
     if (kind !== 'source') adoptModel(actor.root, 'actor')
     const mats = new Set<THREE.MeshLambertMaterial>()
     if (kind !== 'source') actor.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) mats.add((o as THREE.Mesh).material as THREE.MeshLambertMaterial) })
+    const meshes: THREE.Mesh[] = []
+    actor.root.traverse((o) => { if ((o as THREE.Mesh).isMesh) meshes.push(o as THREE.Mesh) })
     const bar = new THREE.Group()
     const back = new THREE.Mesh(new THREE.PlaneGeometry(1.3, 0.17), BAR_BACK)
     const fill = new THREE.Mesh(new THREE.PlaneGeometry(1.22, 0.1), BAR_FILL)
@@ -386,7 +394,7 @@ export class GameView {
     else if (TUNING.enemies[kind].loot) bar.scale.set(1.2, 1, 1)
     else bar.scale.set(0.75, 0.8, 1)
     bar.visible = false
-    return { actor, bar, fill, armor, field, flash: 0, tint: FIRE_LIGHT, anim: '', deadFor: 0, lag: 0, mats: [...mats].map((m) => ({ m, base: m.emissive.clone(), k: m.emissiveIntensity })) }
+    return { actor, bar, fill, armor, field, flash: 0, tint: FIRE_LIGHT, anim: '', deadFor: 0, lag: 0, meshes, near: true, mats: [...mats].map((m) => ({ m, base: m.emissive.clone(), k: m.emissiveIntensity })) }
   }
 
   handle(events: GameEvent[]) {
@@ -583,8 +591,11 @@ export class GameView {
     this.founts = []
     this.updateZones(dt, px, pz)
     this.frame++
+    this.packed = this.crowd > 250
     const thick = this.crowd > 70, { hall } = this.world
     this.crowd = 0
+    this.sharp = Math.max(3, Math.min(12, this.sharp + (this.detailed > SHARP ? -8 : 3) * dt))
+    this.detailed = 0
     // Толпу следующего зала собираем заранее, понемногу за кадр: иначе игра запнётся, когда откроются ворота.
     let spare = 3
     for (const e of this.world.enemies) {
@@ -743,7 +754,9 @@ export class GameView {
       v.lag += dt
       // В густой толпе дальние меняют позу через кадр или через два: глазу незаметно, а процессору легче.
       const d = Math.hypot(x - p.x, z - p.z)
-      if (!thick || boss(e.kind) || (this.frame + e.id) % (d > 24 ? 3 : d > 13 ? 2 : 1) === 0) { v.actor.update(v.lag); v.lag = 0 }
+      if (!thick || boss(e.kind) || (this.frame + e.id) % (d > 24 || (this.packed && !v.near) ? 3 : d > 13 ? 2 : 1) === 0) { v.actor.update(v.lag); v.lag = 0 }
+      this.detail(v, !thick || boss(e.kind) || d < this.sharp + (v.near ? 0.5 : 0))
+      if (v.near) this.detailed++
     }
 
     if (v.field) {
@@ -765,6 +778,17 @@ export class GameView {
     // У мини-босса полоски видны всегда, у остальных — когда ранены.
     v.bar.visible = !absent(e) && (boss(e.kind) || e.hp < this.world.fullHp(e)) && level.grid.lineOfSight(p.x, p.z, x, z)
     this.updateBar(e, v, x, z)
+  }
+
+  /** В густой толпе дальние — без тени и из упрощённой сетки: иначе видеокарте не справиться с сотнями фигур. */
+  private detail(v: EnemyView, near: boolean) {
+    if (v.near === near) return
+    v.near = near
+    for (const m of v.meshes) {
+      m.castShadow = near
+      const other = near ? m.geometry.userData.fine : m.geometry.userData.coarse
+      if (other) m.geometry = other
+    }
   }
 
   /** Неоновая улица: двери, ворота, люки, дождь и лазер босса. */

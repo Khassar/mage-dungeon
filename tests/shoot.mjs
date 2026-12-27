@@ -170,6 +170,7 @@ const SCENES = {
   hivemap: `G.start('hive'); const w = G.world, near = (x, z, r) => w.enemies.filter((e) => Math.hypot(e.x - x, e.z - z) < r); const g = w.level.grid; for (let c = 0; c < g.w * g.h; c++) if (!w.level.blocked[c] && !w.explored[c]) { w.explored[c] = 1; w.seen.push(c) } key('Tab'); G.run(0.3, 5)`,
   gate1: `G.start('gauntlet'); G.run(0.8, 20)`,
   hall1: `const w = hall(0); G.run(0.6, 12)`,
+  crush: `const w = hall(0); w.player.orbs.life = 1e5; w.player.hp = 1e6; G.run(3, 30)`,
   hall2: `const w = hall(1); G.run(0.6, 12)`,
   hall3: `const w = hall(2); G.run(0.6, 12)`,
   hall4: `const w = hall(3); G.run(0.6, 12)`,

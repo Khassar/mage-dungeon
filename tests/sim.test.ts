@@ -9,8 +9,8 @@ import { buildHive } from '../src/sim/hive.ts'
 import { buildGauntlet } from '../src/sim/gauntlet.ts'
 import { buildShip } from '../src/sim/ship.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
-import { BOSSES, buildDungeon, zoneAt, type Level } from '../src/sim/level.ts'
-import { MAX_LEVEL, SPELL_IDS, spellAt } from '../src/sim/spells.ts'
+import { BOSSES, buildDungeon, zoneAt, type EnemyKind, type Level } from '../src/sim/level.ts'
+import { MAX_LEVEL, SPELL_IDS, spellAt, spellsAt } from '../src/sim/spells.ts'
 import { DIFFICULTY, TUNING, globeSize, World, type Carry, type Input, NEW_HERO } from '../src/sim/world.ts'
 
 const DT = 1 / 60
@@ -195,6 +195,26 @@ test('метеор убивает всех в радиусе, но не даль
   place(a, 16, 36); place(b, 19, 38); place(g, 14, 38); place(c, 27, 30); place(d, 31.5, 38)
   run(w, 0.2, () => aim)
   assert.deepEqual([a, b, g, c, d].map((e) => e.state === 'dead'), [true, true, true, false, false])
+})
+
+test('метеор: на первом уровне убивает обычных врагов даже на высокой сложности, крепких — только с прокачкой, боссов ранит', () => {
+  const after = (kind: EnemyKind, level: number) => {
+    const { w, e } = duel('goblin', 8)
+    const { hp } = TUNING.enemies[kind], shield = kind === 'sergeant' ? TUNING.fields.sergeant.shield : 0
+    Object.assign(w.player.levels, { meteor: level })
+    Object.assign(w, { spells: spellsAt(w.player.levels) })
+    w.player.orbs.mana = 100; w.player.mana = w.maxMana
+    Object.assign(e, { kind, hp: hp * (level === 1 ? DIFFICULTY.hard.hp : 1), shield, state: 'recover', timer: 99 })
+    const was = e.hp + shield
+    w.step(DT, { ...still(w), meteor: true, aimX: e.x, aimZ: e.z })
+    run(w, 1, () => ({}))
+    return e.state === 'dead' ? 'убит' : Math.round(was - e.hp - e.shield)
+  }
+  for (const kind of ['skeleton', 'goblin', 'snake', 'reptile', 'spider', 'xeno', 'knight', 'imp', 'trooper', 'gnawer'] as const) assert.equal(after(kind, 1), 'убит', kind)
+  assert.deepEqual([after('spitter', 2), after('spitter', 3)], [320, 'убит'])
+  assert.deepEqual([after('sergeant', 3), after('sergeant', 4)], [450, 'убит'])
+  // Крупные понемногу лечатся, поэтому урон сверяем с небольшим допуском.
+  for (const [level, dmg] of [[1, 220], [5, 900]]) { const got = after('hulk', level); assert.ok(typeof got === 'number' && got <= dmg && got > dmg - 12, `громила, уровень ${level}: ${got}`) }
 })
 
 test('метеор нельзя бросить сквозь стену', () => {
@@ -491,7 +511,10 @@ test('каждый уровень делает заклинание сильне
       assert.ok(b.cost > a.cost && b[gain[id]] > a[gain[id]], `${id} ${l}`)
       if (id === 'lightning') assert.ok(b.targets > a.targets)
     }
-    assert.ok(spellAt(id, MAX_LEVEL).cost < 100, `${id}: на высшем уровне должно хватать маны без сфер`)
+    // Шаровая молния, гидра и метеор нарочно дорогие: на них должно хватать тому, кто собрал сферы первых четырёх уровней.
+    const rich = new World(1, 'city')
+    rich.catchUp()
+    assert.ok(spellAt(id, MAX_LEVEL).cost < (id === 'globe' || id === 'hydra' || id === 'meteor' ? rich.maxMana : 100), `${id}: на высшем уровне должно хватать маны`)
   }
 })
 
@@ -990,7 +1013,7 @@ test('неоткрытый навык нельзя улучшить у обел�
   assert.equal(w.obelisks[0].used, false)
   assert.deepEqual(spellAt('meteor', 0), spellAt('meteor', 1))
   assert.deepEqual([1, 5].map((l) => spellAt('lightning', l).damage), [156, 288])
-  assert.equal(TUNING.meteorHeavy, 456)
+  assert.deepEqual([1, 2, 3, 4, 5].map((l) => [spellAt('meteor', l).damage, spellAt('meteor', l).cost]), [[220, 60], [320, 80], [450, 100], [640, 125], [900, 150]])
 })
 
 // ——— Неоновая улица ———
@@ -1227,7 +1250,8 @@ test('огненная гидра: стоит 40 секунд, стреляет 
   assert.ok(two.enemies[1].hp < two.enemies[0].hp, 'ближний получает больше')
   // Чем выше уровень, тем дороже, больнее и чаще.
   const top = setup(5)
-  assert.deepEqual([top.spells.hydra.cost, top.spells.hydra.damage, top.spells.hydra.every], [72, 70, 0.5])
+  assert.deepEqual([top.spells.hydra.cost, top.spells.hydra.damage, top.spells.hydra.every], [110, 70, 0.5])
+  top.player.orbs.mana = 10; top.player.mana = top.maxMana
   assert.equal(shots(top, 39.9, call), 79)
   // Не больше трёх: четвёртая сменяет самую старую.
   const many = setup(1)
@@ -1251,7 +1275,8 @@ test('огненная гидра: стоит 40 секунд, стреляет 
 
 test('шаровая молния: летит по прямой, бьёт всех рядом и тает от нанесённого урона', () => {
   const setup = (level: number, spots: [number, number][], hp = 1e6) => {
-    const w = arena(1, { ...SKILLED, levels: { ...SKILLED.levels, globe: level } })
+    // Шар дороже запаса маны нового героя: у этого уже собраны сферы.
+    const w = arena(1, { ...SKILLED, orbs: { ...SKILLED.orbs, mana: 20 }, levels: { ...SKILLED.levels, globe: level } })
     const one = w.enemies.find((e) => e.kind === 'skeleton')!
     w.enemies = spots.map((_, i) => ({ ...one, id: 9000 + i, path: [] }))
     place(w.player, 14, 66)
@@ -1270,7 +1295,7 @@ test('шаровая молния: летит по прямой, бьёт все
   }
   const cast = { globe: true, aimX: 14, aimZ: 40 }
   const none = setup(0, [[14, 62]])
-  assert.ok(fly(none, 0.1, cast).includes('locked') && none.globes.length === 0 && none.player.mana === 100)
+  assert.ok(fly(none, 0.1, cast).includes('locked') && none.globes.length === 0 && none.player.mana === none.maxMana)
   // Без врагов летит ровно, не тает и медленнее героя.
   const free = setup(1, [])
   free.won = true
@@ -1278,11 +1303,11 @@ test('шаровая молния: летит по прямой, бьёт все
   const [g] = free.globes, G = free.spells.globe
   assert.ok(Math.abs(g.x - 14) < 1e-6 && Math.abs(66 - g.z - G.speed) < 0.2 && G.speed < TUNING.player.speed, `${g.x},${g.z}`)
   assert.deepEqual([g.left, globeSize(g)], [G.power, 1])
-  assert.ok(free.player.mana < 100 - G.cost + 11)
+  assert.ok(free.player.mana < free.maxMana - G.cost + 11)
   assert.ok(fly(free, G.life).includes('globeEnd') && free.globes.length === 0)
   // Бьёт сразу нескольких; сколько урона нанёс, столько и потерял.
   const w = setup(1, [[12, 61], [16, 60], [14, 58]])
-  fly(w, 0.7, cast)
+  fly(w, 1, cast)
   const dealt = () => w.enemies.reduce((n, e) => n + 1e6 - e.hp, 0), size = globeSize(w.globes[0])
   assert.ok(w.enemies.every((e) => e.hp < 1e6), 'достаётся всем рядом')
   assert.ok(Math.abs(w.globes[0].full - w.globes[0].left - dealt()) < 0.01 && size < 1)
@@ -1292,12 +1317,12 @@ test('шаровая молния: летит по прямой, бьёт все
   assert.ok(dealt() <= G.power + 0.01, `урона ${dealt()}`)
   // Весь запас уходит и шар исчезает, если врагов хватает.
   const crowd = setup(1, Array.from({ length: 12 }, (_, i) => [13 + (i % 2) * 2, 62 - Math.floor(i / 2) * 2]))
-  fly(crowd, 3, cast)
+  fly(crowd, 4, cast)
   assert.equal(crowd.globes.length, 0)
   assert.ok(Math.abs(crowd.enemies.reduce((n, e) => n + 1e6 - e.hp, 0) - G.power) < 0.01)
   // Слабых убивает, и лишний урон на них не тратится.
   const weak = setup(1, [[13, 61], [15, 61]], 20)
-  fly(weak, 0.8, cast)
+  fly(weak, 1.2, cast)
   assert.ok(weak.enemies.every((e) => e.state === 'dead'))
   assert.ok(Math.abs(weak.globes[0].full - weak.globes[0].left - 40) < 0.01)
   // Лежит в начале пятого уровня; кто его пропустил, найдёт на шестом.

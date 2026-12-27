@@ -44,9 +44,9 @@ const PILLARS: [number, number, number][][] = [
 ]
 /** Кто ждёт в залах. Мини-боссы и источники расставлены ниже. */
 const CROWDS: Partial<Record<EnemyKind, number>>[] = [
-  { goblin: 30, skeleton: 170 },
-  { reptile: 34, snake: 136 },
-  { spitter: 14, xeno: 22, spider: 124 },
+  { goblin: 90, skeleton: 510 },
+  { reptile: 68, snake: 272 },
+  { spitter: 28, xeno: 44, spider: 248 },
   { imp: 50, knight: 100 },
   { sergeant: 10, trooper: 60 },
   { quill: 12, gnawer: 170 },
@@ -164,7 +164,7 @@ export function buildGauntlet(): Level {
     for (const [kind, x, z] of CHIEFS[i]) post(grid, open, own, at(i, x, z), kind)
     if (i === 4) for (const t of turrets) own.push({ ...t, kind: 'turret' })
     const [gx, gz] = [(GATES[i][0] + 0.5) * CELL, (GATES[i][1] + 3) * CELL]
-    for (const kind of Object.keys(CROWDS[i]) as EnemyKind[]) for (let n = CROWDS[i][kind]!, tries = 0; n > 0 && tries < 20000; tries++) {
+    for (const kind of Object.keys(CROWDS[i]) as EnemyKind[]) for (let n = CROWDS[i][kind]!, tries = 0; n > 0 && tries < 60000; tries++) {
       const p = at(i, 0.6 + rand() * (h.w - 1.2), 0.6 + rand() * (h.h - 1.2)), gap = Math.max(1, 1.5 - tries * 0.0002)
       // У самых ворот пусто: герою нужно успеть войти и осмотреться.
       if (!open[Math.floor(p.z / CELL) * grid.w + Math.floor(p.x / CELL)] || Math.hypot(p.x - gx, p.z - gz) < 17) continue

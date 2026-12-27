@@ -172,7 +172,7 @@ export const rewards = {
   swift_boots: { id: 'swift_boots', name: 'Сапоги-скороходы', text: 'Крылья на них настоящие', speed: 0.2 },
 } satisfies Record<Reward['id'], Reward>
 
-/** Мини-боссы: видны их полоски здоровья, метеор их не убивает, а толпа и взрывы не сдвигают. */
+/** Мини-боссы: видны их полоски здоровья, а толпа и взрывы не сдвигают. */
 export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon', 'tank', 'hulk', 'santa']
 
 /** Сколько гоблинов стоит вокруг портала сверх обычных стай. */

@@ -17,6 +17,31 @@ function reader(map: THREE.Texture | null): (u: number, v: number, out: THREE.Co
   }
 }
 
+/** Размер ячейки упрощённой модели: мельче этого вдали всё равно не разглядеть. */
+const GRAIN = 0.12
+
+/** Та же сетка из меньшего числа треугольников: соседние вершины одной кости и одного цвета сливаются. Вершины общие, свой только порядок обхода. */
+function coarse(geo: THREE.BufferGeometry, idx: number[]) {
+  const { position: p, color: c, skinIndex: s, glow } = geo.attributes, first = new Map<string, number>(), to = new Int32Array(p.count), out: number[] = []
+  for (let i = 0; i < p.count; i++) {
+    const key = [p.getX(i), p.getY(i), p.getZ(i)].map((q) => Math.round(q / GRAIN)).join() + '|' + [c.getX(i), c.getY(i), c.getZ(i)].map((q) => Math.round(q * 6)).join() + '|' + s.getX(i) + '|' + (glow.getX(i) > 0)
+    if (!first.has(key)) first.set(key, i)
+    to[i] = first.get(key)!
+  }
+  const seen = new Set<string>()
+  for (let i = 0; i < idx.length; i += 3) {
+    const a = to[idx[i]], b = to[idx[i + 1]], d = to[idx[i + 2]], key = [a, b, d].sort((x, y) => x - y).join()
+    if (a === b || b === d || a === d || seen.has(key)) continue
+    seen.add(key)
+    out.push(a, b, d)
+  }
+  const far = new THREE.BufferGeometry()
+  for (const [name, a] of Object.entries(geo.attributes)) far.setAttribute(name, a)
+  far.setIndex(out)
+  far.userData.fine = geo
+  return far
+}
+
 /**
  * Склеивает тело, одежду и оружие персонажа в одну сетку на общем скелете.
  * Враг рисуется одним вызовом вместо десятка — иначе толпа тормозит.
@@ -79,6 +104,7 @@ export function fuse(root: THREE.Object3D) {
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4))
   geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4))
   geo.setIndex(idx)
+  geo.userData.coarse = coarse(geo, idx)
   const body = new THREE.SkinnedMesh(geo, new THREE.MeshStandardMaterial({ vertexColors: true }))
   body.name = 'Body'
   body.bind(new THREE.Skeleton(bones, boneInverses), new THREE.Matrix4())
