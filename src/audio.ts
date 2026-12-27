@@ -14,6 +14,9 @@ const SETS = {
   ambience: { takes: 1, gain: 0.16 },
   defeat: { takes: 1, gain: 0.6 },
   flame: { takes: 1, gain: 0.5 },
+  hydra: { takes: 2, gain: 0.8 },
+  globe: { takes: 2, gain: 1 },
+  globe_hum: { takes: 1, gain: 0.35 },
   meteor_fall: { takes: 2, gain: 0.6 },
   meteor_hit: { takes: 2, gain: 1.3 },
   goblin_growl: { takes: 4, gain: 0.6 },
@@ -68,6 +71,17 @@ const SETS = {
   gorgon_death: { takes: 1, gain: 1 },
   arrows: { takes: 2, gain: 0.7 },
   brute: { takes: 2, gain: 0.95 },
+  rifle: { takes: 2, gain: 0.32 },
+  trooper: { takes: 3, gain: 0.5 },
+  trooper_death: { takes: 2, gain: 0.55 },
+  door_burst: { takes: 1, gain: 0.95 },
+  turret_rise: { takes: 1, gain: 0.8 },
+  city_gate: { takes: 1, gain: 1 },
+  cannon: { takes: 2, gain: 1.1 },
+  lock: { takes: 1, gain: 0.7 },
+  tank_wake: { takes: 1, gain: 1.1 },
+  tank_death: { takes: 1, gain: 1.2 },
+  city: { takes: 1, gain: 0.24 },
 } as const
 
 export type Sound = keyof typeof SETS

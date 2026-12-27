@@ -2,7 +2,8 @@ import { FIREBALL_SOUNDS, Sfx, type Sound } from './audio.ts'
 import { Hud, spellName } from './hud.ts'
 import { Controls } from './input.ts'
 import { LEVELS, type EnemyKind, type LevelId } from './sim/level.ts'
-import { World, type Carry, type GameEvent } from './sim/world.ts'
+import type { SpellId } from './sim/spells.ts'
+import { TUNING, World, type Carry, type Difficulty, type GameEvent } from './sim/world.ts'
 import { loadAssets } from './view/assets.ts'
 import { GameView } from './view/view.ts'
 
@@ -27,8 +28,12 @@ const VOICE: Record<EnemyKind, { notice: Sound; hit: Sound; death: Sound }> = {
   brute: { notice: 'brute', hit: 'xeno_hit', death: 'xeno_death' },
   gorgon: { notice: 'gorgon', hit: 'reptile_hit', death: 'gorgon_death' },
   source: { notice: 'source_wake', hit: 'bone_hit', death: 'source_break' },
+  trooper: { notice: 'trooper', hit: 'goblin_hit', death: 'trooper_death' },
+  sergeant: { notice: 'trooper', hit: 'goblin_hit', death: 'trooper_death' },
+  turret: { notice: 'turret_rise', hit: 'container', death: 'container' },
+  tank: { notice: 'tank_wake', hit: 'container', death: 'tank_death' },
 }
-const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship', hell: 'hell' }
+const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship', hell: 'hell', city: 'city' }
 
 async function main() {
   const canvas = $('view') as HTMLCanvasElement
@@ -36,6 +41,7 @@ async function main() {
   let world = new World()
   /** С чем герой вошёл на уровень: после гибели он начинает уровень заново с этим же. */
   let entry: Carry = world.carry
+  let difficulty: Difficulty = 'normal'
   const assets = await loadAssets([...world.level.props.map((p) => p.model), 'chest_gold'], (k) => { text.textContent = `Загрузка… ${Math.round(k * 100)}%` })
   const view = new GameView(canvas, world, assets)
   const controls = new Controls(canvas)
@@ -48,7 +54,7 @@ async function main() {
   const start = (id: LevelId, carry?: Carry) => {
     clearTimeout(travel)
     travel = 0
-    world = new World(seed(), id, carry)
+    world = new World(seed(), id, carry, difficulty)
     entry = world.carry
     view.setWorld(world)
     sfx.setBackground(BACKGROUND[id])
@@ -57,14 +63,22 @@ async function main() {
     hurt = 0
     hud.hideCard()
     hud.closeChoice()
+    hud.closeLesson()
+    afterLesson = null
     hud.clearNotes()
     screen.classList.add('off')
     $('fade').classList.remove('on')
   }
+  /** Новая игра начинается с выбора сложности. */
+  const newGame = () => {
+    hush()
+    hud.hideCard()
+    hud.askDifficulty((d) => { difficulty = d; controls.forget(); start('dungeon') })
+  }
   controls.onRestart = () => {
     // Посреди боя Enter ничего не делает: только после гибели или победы на последнем уровне.
     if (world.player.dead) start(world.level.id, entry)
-    else if (world.won && !world.level.next) start('dungeon')
+    else if (world.won && !world.level.next) newGame()
   }
   /** Экран темнеет, и в темноте меняется уровень. */
   const goTo = (id: LevelId) => {
@@ -76,6 +90,7 @@ async function main() {
   controls.onToggleView = () => { view.toggleYaw(); hud.toast(view.yaw ? 'Ракурс: по диагонали' : 'Ракурс: прямо') }
   controls.onMute = () => { sfx.toggleMute(); hud.toast(sfx.muted ? 'Звук выключен' : 'Звук включён') }
   // Цифры переносят прямо на уровень; собранные сферы и вещи остаются у героя.
+  controls.onKey = (code) => hud.lessonKey(code)
   controls.onMap = () => { if (!hud.choosing) hud.map.toggle() }
   controls.onEscape = () => hud.pickNumber(0)
   controls.onDigit = (n) => {
@@ -85,6 +100,18 @@ async function main() {
     if (!id) return
     start(id, world.carry)
     hud.toast(`Уровень ${n}: ${world.level.name}`)
+  }
+  // Для проверки поздних уровней: всё, что герой собрал бы на предыдущих.
+  controls.onCatchUp = () => {
+    if (travel || hud.paused || world.player.dead) return
+    if (world.level.id === LEVELS[0]) { hud.toast('Это первый уровень: прошлых бонусов нет'); return }
+    const got = world.catchUp()
+    if (!got) { hud.toast('Бонусы прошлых уровней уже получены'); return }
+    // После гибели они остаются.
+    entry = world.carry
+    view.dress()
+    sfx.play('reward', { pitch: 0 })
+    hud.toast(`Бонусы прошлых уровней: сфер ${got.orbs + got.life}, улучшений ${got.upgrades}`, 3500)
   }
   controls.onNextSound = () => {
     sfx.fireball = (sfx.fireball + 1) % FIREBALL_SOUNDS.length
@@ -100,6 +127,7 @@ async function main() {
     walked += Math.hypot(p.x - p.px, p.z - p.pz)
     if (walked > 2.9) { walked = 0; sfx.play(world.wet ? 'splash' : 'step', { pitch: 0.12 }) }
     sfx.sustain('flame', p.channel)
+    sfx.sustain('globe_hum', world.globes.length > 0, 0.3)
     sfx.sustain('crystal', world.draining >= 0, 0.25)
     const crate = world.level.id === 'ship' ? 'container' : 'chest_break'
     for (const ev of events) {
@@ -112,31 +140,41 @@ async function main() {
         case 'enemyNotice': sfx.play(voice.notice, { ...pos, pitch: 0.14 }); break
         case 'enemyHit': sfx.play(voice.hit, { ...pos, pitch: 0.1 }); break
         case 'enemyDead': sfx.play(voice.death, pos); break
-        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' || at?.kind === 'imp' || at?.kind === 'gorgon' ? undefined : at?.kind === 'arachnid' ? sfx.play('servo', { ...pos, volume: 1.6 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
+        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' || at?.kind === 'imp' || at?.kind === 'gorgon' || at?.kind === 'trooper' || at?.kind === 'sergeant' ? undefined : at?.kind === 'arachnid' || at?.kind === 'tank' ? sfx.play('servo', { ...pos, volume: 1.6 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
         case 'playerHit': sfx.play('hurt'); break
         case 'ventBurst': sfx.play('vent', pos); break
         case 'leap': sfx.play('swing', { ...pos, volume: 1.3 }); break
-        case 'spit': sfx.play(at?.kind === 'imp' ? 'imp_throw' : at?.kind === 'arachnid' ? 'plasma' : at?.kind === 'gorgon' ? 'arrows' : 'spit', { ...pos, pitch: 0.12 }); break
-        case 'acidHit': if (ev.shot === 'arrow') { sfx.play('bone_hit', { ...pos, volume: 0.3, pitch: 0.2 }); break } ev.shot === 'acid' ? sfx.play('acid', { ...pos, pitch: 0.12 }) : sfx.play('explosion', { ...pos, pitch: 0.2, volume: ev.shot === 'fire' ? 0.4 : 0.15 }); break
+        case 'spit': sfx.play(at?.kind === 'imp' ? 'imp_throw' : at?.kind === 'arachnid' ? 'plasma' : at?.kind === 'gorgon' ? 'arrows' : at && at.kind in TUNING.guns ? 'rifle' : 'spit', { ...pos, pitch: 0.12 }); break
+        case 'acidHit': if (ev.shot === 'bullet') { sfx.play('bone_hit', { ...pos, volume: 0.15, pitch: 0.25 }); break } if (ev.shot === 'shell') { sfx.play('explosion', { ...pos, pitch: 0.12 }); break } if (ev.shot === 'arrow') { sfx.play('bone_hit', { ...pos, volume: 0.3, pitch: 0.2 }); break } ev.shot === 'acid' ? sfx.play('acid', { ...pos, pitch: 0.12 }) : sfx.play('explosion', { ...pos, pitch: 0.2, volume: ev.shot === 'fire' ? 0.4 : 0.15 }); break
         case 'bossShield': sfx.play('shield_hit', { ...pos, volume: ev.broken ? 1.5 : 0.6, pitch: 0.12 }); break
         case 'stomp': sfx.play('meteor_hit', { ...pos, volume: 0.45 }); break
+        case 'doorOpen': sfx.play('door_burst', pos); break
+        case 'gateOpen': sfx.play('city_gate', pos); break
+        case 'turretRise': sfx.play('turret_rise', pos); break
+        case 'bossWake': sfx.play('tank_wake', { ...pos, pitch: 0 }); break
+        case 'aim': sfx.play('lock', { ...pos, pitch: 0 }); break
+        case 'shell': sfx.play('cannon', { ...pos, pitch: 0.08 }); break
         case 'sourceWake': sfx.play('source_wake', pos); break
         case 'sourceHit': sfx.play('chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
         case 'sourceBreak': sfx.play('source_break', pos); break
         case 'ambush': sfx.play('ambush', { pitch: 0.08 }); break
         case 'spawn': if (world.level.id === 'hell') sfx.play('spawn', { ...pos, pitch: 0.12 }); break
         case 'playerDead': sfx.play('defeat', { pitch: 0 }); break
+        case 'globeCast': sfx.play('globe', { pitch: 0.08 }); break
+        case 'globeEnd': sfx.play('lightning', { ...pos, volume: 0.5, pitch: 0.15 }); break
+        case 'hydraRise': sfx.play('hydra', { ...pos, pitch: 0.08 }); break
+        case 'hydraShot': sfx.play(FIREBALL_SOUNDS[sfx.fireball].set, { ...pos, volume: 0.6, pitch: 0.1 }); break
         case 'meteorCast': sfx.play('meteor_fall', pos); break
         case 'meteorLand': sfx.play('meteor_hit', pos); break
         case 'chestHit': sfx.play(crate, { ...pos, volume: 0.35, pitch: 0.2 }); break
         case 'chestBreak': sfx.play(crate, pos); break
         case 'orbEaten': sfx.play('power_up'); break
-        case 'upgrade': sfx.play('upgrade', { pitch: 0 }); break
+        case 'upgrade': case 'skill': sfx.play('upgrade', { pitch: 0 }); break
         case 'lightning': sfx.play('lightning', { pitch: 0.1 }); break
         case 'shieldUp': sfx.play('shield_up'); break
         case 'shieldHit': sfx.play('shield_hit', { volume: 0.8, pitch: 0.12 }); break
         case 'shieldBreak': sfx.play('shield_hit', { volume: 1.4 }); break
-        case 'noMana': case 'noTarget': sfx.play('fizzle'); break
+        case 'noMana': case 'noTarget': case 'locked': sfx.play('fizzle'); break
         case 'reward': sfx.play('reward', { pitch: 0 }); break
         case 'portalOpen': sfx.play('portal_open', pos); break
         case 'portalEnter': case 'teleport': sfx.play('portal_enter'); break
@@ -154,7 +192,7 @@ async function main() {
     // Шаги арахнида слышно издалека.
     if ((servo -= dt) < 0) {
       servo = 0.42
-      const boss = enemies.find((e) => e.kind === 'arachnid' && e.state !== 'dead' && Math.hypot(e.vx, e.vz) > 1 && near(e, 32))
+      const boss = enemies.find((e) => (e.kind === 'arachnid' || e.kind === 'tank') && e.state !== 'dead' && Math.hypot(e.vx, e.vz) > 1 && near(e, 32))
       if (boss) sfx.play('servo', { x: boss.x, z: boss.z, pitch: 0.12 })
     }
     if (!ship) return
@@ -168,10 +206,22 @@ async function main() {
     if (buzz < 0) { buzz = 3 + Math.random() * 6; const l = level.lamps.find((q) => q.broken && near(q, 18)); if (l) sfx.play('buzz', { x: l.x, z: l.z, pitch: 0.1 }) }
   }
 
-  const openObelisk = (index: number) => {
+  /** Игра встаёт на паузу: длящиеся звуки замолкают. */
+  const hush = () => {
     sfx.sustain('flame', false)
+    sfx.sustain('globe_hum', false, 0.3)
     sfx.sustain('crystal', false, 0.25)
     sfx.sustain('heartbeat', false, 0.8)
+  }
+  let afterLesson: (() => void) | null = null
+  const learn = (spell: SpellId) => {
+    // Найденный навык остаётся и после гибели.
+    entry = { ...entry, levels: { ...entry.levels, [spell]: world.player.levels[spell] } }
+    hush()
+    hud.teach(spell, () => { controls.forget(); afterLesson?.(); afterLesson = null })
+  }
+  const openObelisk = (index: number) => {
+    hush()
     hud.choose(world, (id) => {
       controls.forget()
       if (id) world.upgrade(index, id)
@@ -188,22 +238,27 @@ async function main() {
         case 'noTarget': hud.toast('Рядом с курсором нет врага'); break
         case 'poisoned': hud.toast('Вы отравлены!'); break
         case 'orbEaten': hud.orbNote(e.kind, e.x, e.z); break
+        case 'skill': learn(e.spell); break
+        case 'locked': hud.toast(`Навык «${spellName(e.spell)}» ещё не открыт`); break
         case 'obeliskBusy': hud.toast('Улучшение откроется, когда рядом не будет врагов'); break
         case 'ambush': hud.toast('Засада! Они лезут из-под земли'); break
-        case 'gateSeen': hud.toast(e.last ? 'Портал: войдите, чтобы пойти на новый круг со всеми вещами' : 'Портал: войдите, чтобы перейти на следующий уровень', 3500); break
+        case 'gateSeen': hud.toast(e.last ? 'Портал: войдите, чтобы пойти на новый круг со всеми вещами' : 'Портал ведёт на следующий уровень. Награду дают только за полную зачистку', 4000); break
+        case 'gateOpen': hud.toast('Ворота открываются'); break
+        case 'bossWake': hud.toast('Боевой робот проснулся! От красного луча уходите телепортом', 3500); break
         case 'sourceWake': hud.toast('Источник пробудился! Разрушьте его'); break
         case 'sourceBreak': hud.toast('Источник разрушен: подойдите и улучшите заклинание'); break
         case 'obelisk': openObelisk(e.index); break
         case 'upgrade': hud.toast(`${spellName(e.spell)}: уровень ${world.player.levels[e.spell]}`); break
-        case 'reward': hud.reward(e.item, e.fresh, world.level.cleared, !world.level.next); break
+        // Если открылось знакомство с заклинанием, карточка подождёт, пока его закроют.
+        case 'reward': { const card = () => hud.reward(e, world.level.cleared, !world.level.next); if (hud.paused) afterLesson = card; else card(); break }
         case 'portalEnter': goTo(e.to); break
       }
     }
   }
 
   const advance = (dt: number) => {
-    // Пока экран темнеет или открыт выбор у обелиска, уровень стоит.
-    if (travel || hud.choosing) return
+    // Пока экран темнеет или открыто окно, уровень стоит.
+    if (travel || hud.paused) return
     world.step(dt, controls.read(view.camera, view.yaw, world.player.x, world.player.z))
     const { events } = world
     world.events = []
@@ -219,7 +274,7 @@ async function main() {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000))
     last = now
     // На паузе последний кадр просто остаётся на экране.
-    if (hud.choosing) { acc = 0; return }
+    if (hud.paused) { acc = 0; return }
     acc += dt
     while (acc >= STEP) { advance(STEP); acc -= STEP }
     hurt *= Math.exp(-dt * 3)
@@ -227,7 +282,7 @@ async function main() {
     hud.update(world, hurt, view.heading, toScreen)
   }
 
-  addEventListener('resize', () => { if (hud.choosing) view.render(0, 1, controls.pointer, controls.zoom) })
+  addEventListener('resize', () => { if (hud.paused) view.render(0, 1, controls.pointer, controls.zoom) })
   $('hud').hidden = false
   screen.classList.add('off')
 
@@ -235,7 +290,7 @@ async function main() {
   if (import.meta.env.DEV) {
     Object.assign(window, {
       game: {
-        view, sfx, hud, start, get world() { return world },
+        view, sfx, hud, start, newGame, get world() { return world },
         run(seconds: number, frames = 1) {
           const n = Math.round(seconds / STEP)
           for (let f = 0, i = 0; f < frames; f++) {
@@ -249,6 +304,9 @@ async function main() {
     // ?manual — время идёт только по вызову game.run().
     if (new URLSearchParams(location.search).has('manual')) return
   }
+  // Подземелье видно за окном выбора.
+  view.render(0, 1, controls.pointer, controls.zoom)
+  newGame()
   view.renderer.setAnimationLoop(frame)
 }
 

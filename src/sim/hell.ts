@@ -101,7 +101,7 @@ export function buildHell(): Level {
   for (const a of [Math.PI, Math.PI / 3, -Math.PI / 3]) post(grid, open, enemies, { x: gate.x + Math.sin(a) * 9, z: gate.z + Math.cos(a) * 9 }, 'arachnid')
 
   return {
-    id: 'hell', name: 'Адская цитадель', cleared: 'Цитадель пала', next: null, reward: rewards.demon_crown,
+    id: 'hell', name: 'Адская цитадель', cleared: 'Цитадель пала', next: 'city', reward: rewards.swift_boots,
     grid, rooms: HALLS, props, torches, lamps, vents: [], crystals, obelisks: [], springs, pools, ambushes: [], puddles: [], gate, colliders, blocked, spawn, enemies, chests: [],
   }
 }

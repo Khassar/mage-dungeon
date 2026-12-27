@@ -6,6 +6,8 @@ export const AIM_Y = 1.15
 
 export class Controls {
   zoom = 1
+  /** Первым узнаёт о нажатии; true — больше никому его не отдавать. */
+  onKey = (_code: string) => false
   onRestart = () => {}
   onToggleView = () => {}
   onMute = () => {}
@@ -13,6 +15,7 @@ export class Controls {
   onEscape = () => {}
   onMap = () => {}
   onNextSound = () => {}
+  onCatchUp = () => {}
   private keys = new Set<string>()
   /** Нажатое с прошлого шага: короткое касание не потеряется, даже если кадр был долгим. */
   private tapped = new Set<string>()
@@ -26,10 +29,12 @@ export class Controls {
   constructor(canvas: HTMLElement) {
     addEventListener('keydown', (e) => {
       this.keys.add(e.code)
+      if (!e.repeat && this.onKey(e.code)) { e.preventDefault(); return }
       if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) this.onRestart()
       if (e.code === 'KeyV' && !e.repeat) this.onToggleView()
       if (e.code === 'KeyM' && !e.repeat) this.onMute()
       if (e.code === 'KeyG' && !e.repeat) this.onNextSound()
+      if (e.code === 'KeyP' && !e.repeat && !e.metaKey && !e.ctrlKey) this.onCatchUp()
       if (e.code === 'Escape' && !e.repeat) this.onEscape()
       if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) this.onMap() }
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)
@@ -82,8 +87,8 @@ export class Controls {
       if (d > 0.4) { const s = Math.min(1, d / 3) / d; moveX = dx * s; moveZ = dz * s }
     }
     const act = (code: string) => this.keys.has(code) || this.tapped.has(code)
-    // Щит и телепорт — только по нажатию: удерживая клавишу, всю ману не сожжёшь.
-    const input = { moveX, moveZ, aimX: p.x, aimZ: p.z, fire: this.left || act('Fire'), flame: act('KeyQ'), meteor: act('KeyE'), lightning: act('KeyF'), shield: this.tapped.has('Space'), teleport: this.tapped.has('ShiftLeft') || this.tapped.has('ShiftRight') }
+    // Щит, телепорт, гидра и шаровая молния — только по нажатию: удерживая клавишу, всю ману не сожжёшь.
+    const input = { moveX, moveZ, aimX: p.x, aimZ: p.z, fire: this.left || act('Fire'), flame: act('KeyQ'), meteor: act('KeyE'), lightning: act('KeyF'), shield: this.tapped.has('Space'), teleport: this.tapped.has('ShiftLeft') || this.tapped.has('ShiftRight'), hydra: this.tapped.has('KeyR'), globe: this.tapped.has('KeyC') }
     this.tapped.clear()
     return input
   }

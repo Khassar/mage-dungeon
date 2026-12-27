@@ -13,7 +13,7 @@
   <div id="hurt"></div>
   <div id="hud" hidden>
     <div id="bars">
-      <div id="gear" hidden><span id="items"></span><span id="armor"></span></div>
+      <div id="gear" hidden><span id="items"></span></div>
       <div id="shield" class="bar" hidden><i id="shield-fill"></i><span id="shield-text"></span></div>
       <div id="health" class="bar"><i id="health-fill"></i><span id="health-text"></span></div>
       <div id="mana" class="bar"><i id="mana-fill"></i><span id="mana-text"></span></div>
@@ -27,22 +27,27 @@
       <div class="skill" id="skill-lightning"><i></i><span>⚡</span><em></em><b>F</b></div>
       <div class="skill" id="skill-shield"><i></i><span>🛡️</span><em></em><b>Пробел</b></div>
       <div class="skill" id="skill-teleport"><i></i><span>🌀</span><em></em><b>Shift</b></div>
+      <div class="skill" id="skill-hydra"><i></i><span>🐲</span><em></em><b>R</b></div>
+      <div class="skill" id="skill-globe"><i></i><span>🔮</span><em></em><b>C</b></div>
       <div id="power"></div>
     </div>
     <div id="help">
       <b>WASD</b> или <b>правая кнопка</b> — бег &nbsp;·&nbsp; <b>левая кнопка</b> — фаербол<br>
-      <b>Q</b> (держать) — струя огня &nbsp;·&nbsp; <b>E</b> — метеор &nbsp;·&nbsp; <b>F</b> — молния &nbsp;·&nbsp; <b>Пробел</b> — силовое поле &nbsp;·&nbsp; <b>Shift</b> — телепорт к курсору<br>
+      <b>Q</b> (держать) — огненное дыхание &nbsp;·&nbsp; <b>E</b> — метеор &nbsp;·&nbsp; <b>F</b> — молния &nbsp;·&nbsp; <b>Пробел</b> — силовое поле &nbsp;·&nbsp; <b>Shift</b> — телепорт к курсору &nbsp;·&nbsp; <b>R</b> — огненная гидра &nbsp;·&nbsp; <b>C</b> — шаровая молния<br>
       <b>Обелиск</b> или разрушенный <b>источник</b> — подойдите, чтобы улучшить заклинание &nbsp;·&nbsp; <b>Портал</b> в центре карты — на следующий уровень<br>
-      <b>1</b> — подземелье &nbsp;·&nbsp; <b>2</b> — джунгли &nbsp;·&nbsp; <b>3</b> — корабль &nbsp;·&nbsp; <b>4</b> — цитадель<br>
-      <b>Tab</b> — карта: малая или большая &nbsp;·&nbsp; <b>колесо</b> — масштаб &nbsp;·&nbsp; <b>V</b> — ракурс &nbsp;·&nbsp; <b>G</b> — звук фаербола &nbsp;·&nbsp; <b>M</b> — без звука
+      <b>1</b> — подземелье &nbsp;·&nbsp; <b>2</b> — джунгли &nbsp;·&nbsp; <b>3</b> — корабль &nbsp;·&nbsp; <b>4</b> — цитадель &nbsp;·&nbsp; <b>5</b> — неоновая улица<br>
+      <b>Tab</b> — карта: малая или большая &nbsp;·&nbsp; <b>колесо</b> — масштаб &nbsp;·&nbsp; <b>V</b> — ракурс &nbsp;·&nbsp; <b>G</b> — звук фаербола &nbsp;·&nbsp; <b>M</b> — без звука<br>
+      <b>P</b> — для проверки: получить все бонусы прошлых уровней &nbsp;·&nbsp; Сложность: <span id="difficulty"></span>
     </div>
     <canvas id="map"></canvas>
     <div id="card">
       <h2 id="card-title"></h2>
-      <div id="card-icon"></div>
-      <h3 id="card-name"></h3>
-      <p id="card-text"></p>
-      <p id="card-bonus"></p>
+      <div id="card-gift">
+        <div id="card-icon"></div>
+        <h3 id="card-name"></h3>
+        <p id="card-text"></p>
+        <p id="card-bonus"></p>
+      </div>
       <p id="card-next"></p>
     </div>
     <div id="obelisk" hidden>
@@ -50,6 +55,20 @@
       <p>Выберите одно заклинание, которое станет сильнее. Игра на паузе.</p>
       <div id="choices"></div>
       <button id="later"><b>Esc</b> — позже</button>
+    </div>
+    <div id="lesson" hidden>
+      <h2>Новый навык</h2>
+      <div id="lesson-icon"></div>
+      <h3 id="lesson-name"></h3>
+      <p><b id="lesson-key"></b></p>
+      <p id="lesson-text"></p>
+      <p id="lesson-best">Лучше всего против <span id="lesson-against"></span></p>
+      <button id="lesson-ok"><b>Enter</b> — понятно</button>
+    </div>
+    <div id="menu" hidden>
+      <h2>Выберите сложность</h2>
+      <p>Нажмите на карточку или клавишу 1, 2, 3</p>
+      <div id="difficulties"></div>
     </div>
     <div id="notes"></div>
     <div id="toast"></div>

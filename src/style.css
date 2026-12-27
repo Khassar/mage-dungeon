@@ -6,6 +6,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #vignette { background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 4 / .6)); }
 /* На корабле темнота подступает к краям экрана. */
 [data-level='ship'] #vignette { background: radial-gradient(ellipse at center, transparent 34%, rgb(3 2 4 / .55) 72%, rgb(4 0 1 / .88)); }
+[data-level='city'] #vignette { background: radial-gradient(ellipse at center, transparent 62%, rgb(16 4 34 / .5)); }
 [data-level='hell'] #vignette { background: radial-gradient(ellipse at center, transparent 52%, rgb(40 4 0 / .62)); }
 #hurt { background: radial-gradient(ellipse at center, transparent 45%, rgb(170 10 0 / .75)); opacity: 0; }
 #bars { position: absolute; left: 24px; bottom: 22px; width: 260px; display: grid; gap: 6px; }
@@ -17,7 +18,6 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #mana-fill { background: linear-gradient(#4a86f0, #1b3b96); }
 #shield { border-color: #5f9fd0; }
 #shield-fill { background: linear-gradient(#a9ecff, #2f8fc4); }
-#gear { display: flex; align-items: center; gap: 8px; color: #efe5c6; text-shadow: 0 1px 4px #000; }
 #items { display: flex; gap: 6px; }
 #items span { width: 40px; height: 40px; padding: 4px; background: #2a1a12; border: 2px solid #b08a4e; border-radius: 6px; }
 #items svg, #card svg { display: block; width: 100%; height: 100%; }
@@ -31,6 +31,11 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 .skill i { position: absolute; inset: 0; z-index: 1; background: rgb(0 0 0 / .72); transform-origin: top; transform: scaleY(0); }
 .skill em { position: absolute; right: 3px; top: 1px; z-index: 2; font-size: 11px; font-style: normal; line-height: 13px; color: #9cc4ff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 .skill.ready { border-color: #ffb45a; }
+/* Навык ещё не найден. */
+.skill.locked { border-color: #4a3a2a; }
+.skill.locked > span { opacity: .22; filter: grayscale(1); }
+.skill.locked :is(em, i, .level) { display: none; }
+.skill.locked::after { content: '🔒'; position: absolute; inset: 0; text-align: center; font-size: 17px; line-height: 44px; }
 .skill.poor em { color: #ff7a6a; }
 /* Уровень заклинания: пять делений вдоль левого края. */
 .skill .level { position: absolute; left: 3px; bottom: 16px; z-index: 2; width: 5px; height: 29px; background: repeating-linear-gradient(0deg, transparent 0 5px, #2a1a12 5px 6px), linear-gradient(0deg, #ffd24a var(--level), #0009 var(--level)); }
@@ -47,20 +52,43 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #obelisk { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 16px; overflow: auto; text-align: center; background: rgb(6 2 14 / .66); pointer-events: auto; animation: appear .3s; }
 #obelisk h2 { margin: 0; font-size: 32px; font-weight: normal; color: #d3b3ff; text-shadow: 0 0 24px #7a3cff; }
 #obelisk p { margin: 0 0 8px; }
-#choices { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+#choices { display: flex; flex-wrap: wrap; max-width: 700px; justify-content: center; gap: 12px; }
 #obelisk button { font: inherit; color: inherit; cursor: pointer; background: #1d1424; border: 2px solid #6d4aa0; border-radius: 8px; }
 #obelisk button:not(:disabled):hover { background: #32204a; border-color: #d3b3ff; }
 #obelisk.locked button { pointer-events: none; }
-#choices button { position: relative; display: flex; flex-direction: column; width: 172px; padding: 12px 10px; }
+#choices button { position: relative; display: flex; flex-direction: column; width: 162px; padding: 12px 8px; }
 #choices button:disabled { opacity: .45; cursor: default; }
 #choices .icon { font-size: 38px; line-height: 46px; }
 #choices .key { position: absolute; left: 10px; top: 6px; color: #ffb45a; }
 #choices .rank { color: #ffd24a; margin-bottom: 6px; }
-#choices .row { display: flex; justify-content: space-between; gap: 6px; font-size: 13px; }
+#choices .row { display: flex; justify-content: space-between; gap: 4px; font-size: 13px; text-align: left; }
 #choices .row b { font-weight: normal; color: #8fe08a; white-space: nowrap; }
 #choices .row.cost b { color: #9cc4ff; }
 #obelisk #later { margin-top: 8px; padding: 6px 18px; }
 #obelisk #later b { color: #ffb45a; font-weight: normal; }
+#menu { position: absolute; inset: 0; z-index: 7; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 16px; overflow: auto; text-align: center; background: rgb(10 5 4 / .88); pointer-events: auto; }
+#menu h2 { margin: 0; font-size: 38px; font-weight: normal; color: #ffb45a; text-shadow: 0 0 24px #c2410c; }
+#menu p { margin: 0 0 14px; color: #cdb893; }
+#difficulties { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+#difficulties button { position: relative; display: flex; flex-direction: column; width: 250px; padding: 20px 18px; font: inherit; color: inherit; cursor: pointer; background: #2a1a12; border: 2px solid #b08a4e; border-radius: 10px; }
+#difficulties button:hover { background: #47301c; border-color: #ffd28a; }
+#difficulties .key { position: absolute; left: 14px; top: 10px; font-size: 18px; color: #ffb45a; }
+#difficulties .icon { font-size: 58px; line-height: 72px; }
+#difficulties .name { display: grid; place-items: center; min-height: 76px; margin-bottom: 10px; font-size: 20px; line-height: 1.25; color: #ffe2a8; }
+#difficulties .row { display: flex; justify-content: space-between; font-size: 15px; }
+#difficulties .row b { font-weight: normal; color: #8fe08a; }
+#lesson { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 16px; overflow: auto; text-align: center; background: radial-gradient(ellipse at center, rgb(16 8 4 / .92) 0 22%, rgb(8 4 6 / .62) 60%); pointer-events: auto; animation: appear .3s; }
+#lesson h2 { margin: 0; font-size: 20px; font-weight: normal; color: #cdb893; }
+#lesson-icon { font-size: 76px; line-height: 92px; filter: drop-shadow(0 0 22px #ff8a2a); }
+#lesson h3 { margin: 0; font-size: 38px; line-height: 1.15; font-weight: normal; color: #ffb45a; text-shadow: 0 0 24px #c2410c; }
+#lesson p { margin: 0; max-width: 440px; font-size: 17px; }
+#lesson p b { font-size: 20px; font-weight: normal; color: #ffd257; }
+#lesson #lesson-best { color: #8fe08a; font-size: 18px; }
+#lesson button { margin-top: 12px; padding: 8px 24px; font: inherit; color: inherit; cursor: pointer; background: #2a1a12; border: 2px solid #b08a4e; border-radius: 8px; }
+#lesson button:hover { background: #47301c; border-color: #ffd28a; }
+#lesson button b { color: #ffb45a; font-weight: normal; }
+.label { position: absolute; left: 0; top: 0; }
+.label span { display: block; width: max-content; transform: translate(-50%, -100%); font-size: 18px; color: #ffe2a8; text-shadow: 0 0 4px #000, 0 1px 3px #000, 0 0 12px #000; }
 @keyframes appear { from { opacity: 0; } }
 #power { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; color: #ff7ab0; text-shadow: 0 1px 4px #000; }
 #help { position: absolute; left: 24px; top: 20px; font-size: 13px; opacity: .75; text-shadow: 0 1px 4px #000; }
@@ -78,7 +106,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #card h2 { margin: 0 0 8px; font-size: 22px; font-weight: normal; color: #ffb45a; }
 #card h3 { margin: 6px 0 2px; font-size: 18px; font-weight: normal; }
 #card p { margin: 0; font-size: 14px; }
-#card-icon { width: 72px; height: 72px; margin: 0 auto; }
+#card-icon { width: 72px; height: 72px; margin: 0 auto; font-size: 56px; line-height: 72px; }
 #card #card-bonus { margin: 6px 0; font-size: 18px; color: #8fe08a; }
 #card #card-next { color: #9cc4ff; }
 #fade { background: #000; opacity: 0; transition: opacity .4s; }

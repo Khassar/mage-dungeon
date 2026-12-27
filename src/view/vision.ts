@@ -107,7 +107,8 @@ export class VisionMap {
   /** Дальность, на которой взгляд растворяется в темноте. */
   sightRadius = 40
   surge = 0
-  private grid: Grid
+  /** Стены могут меняться (ворота), поэтому карта смотрит на решётку текущего мира. */
+  grid: Grid
   private vis: THREE.WebGLRenderTarget
   private soft: THREE.WebGLRenderTarget
   private light: THREE.WebGLRenderTarget

@@ -99,9 +99,14 @@ export class Minimap {
     for (const o of world.crystals) mark(o, 2.6, '#58b4ff')
     for (const o of world.chests) mark(o, 3.4, '#ff9a3c')
     for (const o of world.orbs) mark(o, 2.6, '#ff7ab0')
+    for (const o of world.skills) mark(o, 5, '#ffe27a')
     for (const o of world.obelisks) mark(o, 5, o.used ? '#8a7aa0' : '#c58cff', o.used)
     for (const o of world.sources) mark(o, 6, '#ff4a2a', o.state !== 'active')
     for (const o of [world.portal, world.gate]) if (o) mark(o, 6, '#7fc4ff')
+    level.doors?.forEach((d, i) => { if (!d.arena) mark({ x: d.x + Math.sin(d.rot), z: d.z + Math.cos(d.rot) }, 3.4, '#ffb03a', world.doors[i].open) })
+    // Закрытые ворота на площадь: сами они — стена, поэтому отмечаем обе стороны.
+    const shut = world.gates.map((g) => ({ x: g.x + (g.x < world.player.x ? CELL : -CELL), z: g.z }))
+    for (const g of shut) mark(g, 5, '#ff3a5a')
 
     // Указатели по краю карты: в какой стороне обелиски и источники, которых на ней пока не видно. Чем ближе, тем крупнее.
     const edge = large ? { l: 26, t: 26, r: w - 26, b: h - 100 } : { l: 11, t: 11, r: w - 11, b: h - 11 }
@@ -125,6 +130,7 @@ export class Minimap {
     }
     for (const o of world.obelisks) if (!o.used) point(o, '#c58cff')
     for (const o of world.sources) point(o, '#ff4a2a')
+    for (const g of shut) point(g, '#ff3a5a')
 
     // Стрелка героя показывает, куда он смотрит.
     const fx = Math.sin(p.rot), fz = Math.cos(p.rot), dx = (fx * c - fz * s) / k, dy = ((fx * s + fz * c) / k) * TILT, l = Math.hypot(dx, dy)

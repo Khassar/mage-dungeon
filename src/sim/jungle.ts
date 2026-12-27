@@ -98,7 +98,7 @@ export function buildJungle(): Level {
 
   return {
     id: 'jungle', name: 'Джунгли', cleared: 'Джунгли зачищены', next: 'ship',
-    reward: rewards.scale_cloak,
+    reward: rewards.mage_mantle,
     grid,
     rooms: glades.map(([x, z, r], i) => ({ name: `Поляна ${i + 1}`, x: x - r, z: z - r, w: r * 2, h: r * 2, tint: 0xffffff })),
     props, torches: [], vents: [], springs: [], pools: [], gate, puddles,

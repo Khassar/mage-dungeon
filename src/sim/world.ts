@@ -1,13 +1,18 @@
 import { CELL } from './grid.ts'
 import { buildJungle } from './jungle.ts'
-import { FIRST_LEVELS, MAX_LEVEL, SPELLS, spellsAt, type Levels, type SpellId, type Spells } from './spells.ts'
+import { FIRST_LEVELS, LEARNED, MAX_LEVEL, SPELLS, SPELL_IDS, foundBy, spellsAt, type Levels, type SpellId, type Spells } from './spells.ts'
 import { buildShip } from './ship.ts'
 import { buildHell } from './hell.ts'
-import { BOSSES, buildDungeon, type Collider, type EnemyKind, type Level, type LevelId, type Reward } from './level.ts'
+import { buildCity } from './city.ts'
+import { BOSSES, LEVELS, buildDungeon, type Collider, type EnemyKind, type Level, type LevelId, type Reward } from './level.ts'
 
 /** Все числа баланса в одном месте. */
 export const TUNING = {
   player: { hp: 100, speed: 8.8, accel: 14, radius: 0.55, regenDelay: 4, regen: 8, mana: 100, manaRegen: 10 },
+  /** Поле, которое плащ ткёт с нуля, проступает вокруг мага, когда наберёт столько прочности. */
+  faintField: 10,
+  /** Сколько гидр может стоять сразу; first — через сколько секунд после появления первый выстрел; look — как часто она ищет цель. */
+  hydras: { max: 3, first: 0.6, look: 0.1, radius: 0.8 },
   /** С какого расстояния место считается разведанным и попадает на карту. */
   explore: { radius: 25, every: 0.1 },
   // Числа заклинаний и их рост по уровням — в spells.ts.
@@ -21,7 +26,7 @@ export const TUNING = {
   puddle: { slow: 0.5 },
   loot: { chestHp: 45, chestRadius: 0.8, appear: 0.7, magnet: 5, pickup: 0.95 },
   /** Что даёт одна сфера: доля к силе фаербола, единицы к запасу маны, доля к скорости её восстановления, единицы к здоровью. */
-  orb: { fire: 0.02, mana: 5, regen: 0.02, life: 5 },
+  orb: { fire: 0.02, mana: 5, regen: 0.02, life: 10 },
   /** Обелиск открывается, если calm секунд рядом (ближе danger) никто не нападает. */
   obelisk: { range: 3.4, spring: 4.2, calm: 0.5, danger: 20 },
   /** Когда врагов почти не осталось, последние сами идут к герою: искать их по всей карте скучно. */
@@ -41,12 +46,12 @@ export const TUNING = {
     // Быстрый копейщик: достаёт дальше гоблина, но бьёт слабее.
     reptile: {
       hp: 165, radius: 0.56, walk: 2.1, run: 8.2, sight: 23, react: 0.25, forget: 9, alertRadius: 13,
-      range: 2.2, windup: 0.42, recover: 0.6, reach: 2.8, damage: 17, stagger: 0.06, push: 0.28, loot: true, poise: true, poison: 0,
+      range: 2.2, windup: 0.42, recover: 0.6, reach: 2.8, damage: 13.6, stagger: 0.06, push: 0.28, loot: true, poise: true, poison: 0,
     },
     // Слабый укус, зато яд: poison — секунды действия.
     snake: {
       hp: 50, radius: 0.42, walk: 1.8, run: 8.3, sight: 21, react: 0.2, forget: 7, alertRadius: 12,
-      range: 1.6, windup: 0.3, recover: 0.75, reach: 2, damage: 6, stagger: 0.14, push: 0.55, loot: false, poise: false, poison: 3,
+      range: 1.6, windup: 0.3, recover: 0.75, reach: 2, damage: 4.8, stagger: 0.14, push: 0.55, loot: false, poise: false, poison: 2.4,
     },
     // Корабль. Пауков просто много: ведут себя как скелеты.
     spider: {
@@ -75,8 +80,8 @@ export const TUNING = {
     },
     // Мини-босс: очередь плазмы издалека (damage — один заряд), вблизи — удар лапами. Повадки и поле — в TUNING.arachnid.
     arachnid: {
-      hp: 1800, radius: 1.4, walk: 1.8, run: 5.6, sight: 27, react: 0.5, forget: 14, alertRadius: 14,
-      range: 19, windup: 0.75, recover: 1.3, reach: 4, damage: 12.6, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
+      hp: 1200, radius: 1.4, walk: 1.8, run: 5.6, sight: 27, react: 0.5, forget: 14, alertRadius: 14,
+      range: 19, windup: 0.75, recover: 1.3, reach: 4, damage: 10, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
     },
     // Большой ксеноморф: не прячется, а идёт напролом и прыгает. Чуть медленнее героя, но прыжок сокращает расстояние.
     brute: {
@@ -86,7 +91,27 @@ export const TUNING = {
     // Горгона: издалека выпускает по три стрелы сразу; damage — одна стрела. Разлёт — в TUNING.gorgon.
     gorgon: {
       hp: 6600, radius: 1.1, walk: 1.8, run: 6, sight: 26, react: 0.4, forget: 14, alertRadius: 13,
-      range: 21, windup: 0.75, recover: 1.2, reach: 0, damage: 52, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
+      range: 21, windup: 0.75, recover: 1.2, reach: 0, damage: 41.6, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
+    },
+    // Неоновая улица. Солдат корпорации: мало здоровья, издалека бьёт короткими очередями; damage — одна пуля. Очереди — в TUNING.guns.
+    trooper: {
+      hp: 85, radius: 0.46, walk: 2, run: 6.6, sight: 26, react: 0.35, forget: 9, alertRadius: 11,
+      range: 17, windup: 0.5, recover: 1.5, reach: 0, damage: 6, stagger: 0.16, push: 0.5, loot: false, poise: false, poison: 0,
+    },
+    // Сержант в полтора раза крупнее, очередь длиннее, и его прикрывает силовое поле (TUNING.fields).
+    sergeant: {
+      hp: 328, radius: 0.7, walk: 1.9, run: 5.8, sight: 27, react: 0.35, forget: 10, alertRadius: 13,
+      range: 18, windup: 0.6, recover: 1.7, reach: 0, damage: 12, stagger: 0.06, push: 0.15, loot: true, poise: true, poison: 0,
+    },
+    // Турель сидит в люке, пока герой не подойдёт на sight; windup — сколько она поднимается.
+    turret: {
+      hp: 480, radius: 0.75, walk: 0, run: 0, sight: 17, react: 0, forget: 0, alertRadius: 0,
+      range: 21, windup: 1.1, recover: 1.3, reach: 0, damage: 7, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
+    },
+    // Последний босс, шестиногий робот-танк: damage — прямое попадание снаряда. Повадки — в TUNING.tank.
+    tank: {
+      hp: 9000, radius: 2.2, walk: 2.4, run: 3.6, sight: 60, react: 0, forget: 0, alertRadius: 0,
+      range: 60, windup: 1.5, recover: 1.1, reach: 5, damage: 84, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
     },
     // Источник: стоит на месте. Числа — в TUNING.source.
     source: {
@@ -102,7 +127,29 @@ export const TUNING = {
   arrow: { speed: 23, radius: 0.28, life: 1.5, lead: 0, close: 9 },
   plasma: { speed: 25, radius: 0.28, life: 1.4, lead: 0, close: 7 },
   /** shield — силовое поле мини-босса: после calm секунд без ран оно восстанавливается по refill в секунду. burst — длина очереди, every — между зарядами, turn — как быстро он доворачивает за героем. */
-  arachnid: { shield: 500, calm: 5, refill: 100, burst: 1.5, every: 0.11, turn: 1.5, spread: 0.07, stomp: 36.4 },
+  arachnid: { shield: 330, calm: 5, refill: 100, burst: 1.5, every: 0.11, turn: 1.5, spread: 0.07, stomp: 29 },
+  /** Очереди: shots выстрелов через every секунд, разброс spread; turn — как быстро стрелок доворачивает за героем. */
+  guns: {
+    trooper: { shots: 3, every: 0.12, turn: 2.2, spread: 0.05 },
+    sergeant: { shots: 5, every: 0.11, turn: 2.2, spread: 0.06 },
+    turret: { shots: 8, every: 0.1, turn: 2, spread: 0.05 },
+  },
+  /** Силовые поля врагов: сколько держат, через сколько секунд покоя восстанавливаются и как быстро. */
+  fields: { sergeant: { shield: 360, calm: 5, refill: 60 } },
+  bullet: { speed: 24, radius: 0.24, life: 1.2, lead: 0, close: 9 },
+  /** Снаряд танка: blast — радиус взрыва, внутри него достаётся доля splash от прямого попадания. */
+  shell: { speed: 72, radius: 0.4, life: 1.2, lead: 0.95, close: 0, blast: 2.4, splash: 0.45 },
+  /**
+   * Танк: лазер ведёт героя windup секунд, потом shells снарядов через every; на половине здоровья — rage снарядов.
+   * turn — скорость поворота, track — она же во время стрельбы: за бегущим пушка успевает, а за телепортом нет. stomp — удар лапами вблизи.
+   */
+  tank: { shells: 2, rage: 4, every: 0.42, turn: 2.4, track: 0.9, stomp: 68, rear: 0.55, wake: 2.2 },
+  /** Дверь распахивается, когда герой ближе range; из неё выбегают troopers солдат и sergeants сержантов, по одному через every. */
+  door: { range: 11, troopers: 20, sergeants: 2, every: 0.12, dash: 0.75 },
+  /** Подкрепления на площади: каждые every секунд из очередной двери выбегают squad бойцов, пока их не наберётся brood; sergeants из них — сержанты. */
+  barracks: { first: 5, every: 3.5, squad: 8, sergeants: 2, brood: 32 },
+  /** Ворота: с какого расстояния открываются и сколько секунд разъезжаются. */
+  barrier: { range: 3.4, slide: 1.1 },
   /** Горгона стреляет сразу arrows стрелами, между соседними — угол spread. */
   gorgon: { arrows: 3, spread: 0.15 },
   /** Прыжок большого ксеноморфа: windup — сколько он приседает, предупреждая. */
@@ -112,7 +159,9 @@ export const TUNING = {
   /** Источник каждые every секунд рождает batch врагов, пока рядом не наберётся brood; first — сколько вылезает сразу; imps — доля бесов. */
   source: { every: 0.45, batch: 2, brood: 36, first: 12, imps: 0.35, rise: 0.8, bury: 7 },
   /** Метеор убивает на месте всех, кроме мини-боссов и источников: им — столько урона. */
-  meteorHeavy: 380,
+  meteorHeavy: 456,
+  /** Навык, лежащий в начале уровня: gap — как далеко от героя; first — то же для самого первого: он сам подлетает к герою. magnet и pickup — откуда тянется и где подбирается. */
+  skill: { gap: 6.5, first: 3.4, apart: 4, magnet: 4, pickup: 1.1, wait: 0.7 },
   /**
    * hear — за сколько метров пути чует героя сквозь стены; hunters — сколько охотятся одновременно.
    * vent — с какого расстояния выскакивает из шахты; patience — сколько секунд ждёт в засаде, прежде чем напасть открыто;
@@ -127,10 +176,10 @@ export const ORB_KINDS: OrbKind[] = ['fire', 'mana', 'regen']
 export type Orbs = Record<OrbKind, number>
 
 /** То, что герой уносит с собой на следующий уровень. */
-export interface Carry { orbs: Orbs; levels: Levels; armor: number; items: Reward[] }
-export const NEW_HERO: Carry = { orbs: { fire: 0, mana: 0, regen: 0, life: 0 }, levels: FIRST_LEVELS, armor: 0, items: [] }
+export interface Carry { orbs: Orbs; levels: Levels; items: Reward[] }
+export const NEW_HERO: Carry = { orbs: { fire: 0, mana: 0, regen: 0, life: 0 }, levels: FIRST_LEVELS, items: [] }
 
-export interface Input { moveX: number; moveZ: number; aimX: number; aimZ: number; fire: boolean; flame: boolean; meteor: boolean; lightning: boolean; shield: boolean; teleport: boolean }
+export interface Input { moveX: number; moveZ: number; aimX: number; aimZ: number; fire: boolean; flame: boolean; meteor: boolean; lightning: boolean; shield: boolean; teleport: boolean; hydra?: boolean; globe?: boolean }
 
 export interface Body { x: number; z: number; px: number; pz: number; vx: number; vz: number; rot: number }
 export interface Player extends Body {
@@ -138,22 +187,24 @@ export interface Player extends Body {
   mana: number
   /** Идёт ли сейчас струя огня. */
   channel: boolean
-  meteorCd: number; lightningCd: number; shieldCd: number; teleportCd: number
+  meteorCd: number; lightningCd: number; shieldCd: number; teleportCd: number; hydraCd: number; globeCd: number
+  /** Поле видно и при разрушении лопается. Крохи, которые едва наткал плащ, — ещё нет. */
+  fieldUp: boolean
   /** Сколько урона ещё примет силовое поле. */
   shield: number
   /** Секунды до конца отравления. */
   poison: number
-  /** Доля урона, которую гасит броня: 0…1. */
+  /** Доля урона, которую гасит броня: 0…1. В игре её ничто не даёт, она нужна проверкам. */
   armor: number
   items: Reward[]
   /** Сколько сфер каждого вида съедено. */
   orbs: Orbs
-  /** Уровни заклинаний: 1…MAX_LEVEL. */
+  /** Уровни заклинаний: 1…MAX_LEVEL, 0 — ещё не открыто. */
   levels: Levels
 }
-export type EnemyState = 'idle' | 'wander' | 'notice' | 'chase' | 'windup' | 'recover' | 'stagger' | 'dead' | 'hidden' | 'lurk' | 'stalk' | 'crouch' | 'leap' | 'burst' | 'rise' | 'dormant' | 'active'
+export type EnemyState = 'idle' | 'wander' | 'notice' | 'chase' | 'windup' | 'recover' | 'stagger' | 'dead' | 'hidden' | 'lurk' | 'stalk' | 'crouch' | 'leap' | 'burst' | 'rise' | 'dormant' | 'active' | 'sortie' | 'aim'
 export interface Enemy extends Body {
-  id: number; kind: EnemyKind; hp: number; burn: number; state: EnemyState; timer: number; unseen: number
+  id: number; kind: EnemyKind; hp: number; burn: number; shock: number; state: EnemyState; timer: number; unseen: number
   homeX: number; homeZ: number; tx: number; tz: number
   /** Шахта, в которой сидит ксеноморф, или -1. */
   vent: number
@@ -168,15 +219,27 @@ export interface Enemy extends Body {
 }
 /** Мини-боссы и источники: метеор их не убивает, а толпа и взрывы не сдвигают. */
 export const boss = (kind: EnemyKind) => BOSSES.includes(kind)
-export const heavy = (kind: EnemyKind) => boss(kind) || kind === 'source'
-export type Shot = 'acid' | 'fire' | 'plasma' | 'arrow'
-export const SHOTS = { arrow: TUNING.arrow, acid: TUNING.acid, fire: TUNING.impFire, plasma: TUNING.plasma }
+export const heavy = (kind: EnemyKind) => boss(kind) || kind === 'source' || kind === 'turret'
+/** Железо в счёт врагов не идёт: источники и турели. */
+const counted = (e: Enemy) => e.kind !== 'source' && e.kind !== 'turret'
+/** Силовое поле врага этого вида, если оно ему положено. */
+export const fieldOf = (kind: EnemyKind): { shield: number; calm: number; refill: number } | null => kind === 'arachnid' ? TUNING.arachnid : kind === 'sergeant' ? TUNING.fields.sergeant : null
+export type Shot = 'acid' | 'fire' | 'plasma' | 'arrow' | 'bullet' | 'shell'
+export const SHOTS = { arrow: TUNING.arrow, acid: TUNING.acid, fire: TUNING.impFire, plasma: TUNING.plasma, bullet: TUNING.bullet, shell: TUNING.shell }
 /** Врага нет на поле: он мёртв или ещё сидит в шахте. */
 export const absent = (e: Enemy) => e.state === 'dead' || e.state === 'hidden'
 export interface Spit { id: number; shot: Shot; damage: number; poison: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number }
-export interface Fireball { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number }
+export interface Fireball { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number; damage: number; splash: number; splashRadius: number }
+/** t — сколько гидра уже живёт, wait — сколько осталось до выстрела, rot — куда смотрят головы. */
+export interface Hydra { id: number; x: number; z: number; t: number; wait: number; rot: number }
+/** left — сколько урона шаровая молния ещё может нанести из full; clock — до следующего разряда. */
+export interface Globe { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; t: number; clock: number; left: number; full: number }
+/** Размер шара: 1 у нового, 0,3 у почти истраченного. */
+export const globeSize = (g: Globe) => 0.3 + (0.7 * g.left) / g.full
 export interface Meteor { id: number; x: number; z: number; t: number }
 export interface Chest { id: number; x: number; z: number; t: number; hp: number; ready: boolean }
+/** Навык, который можно подобрать. */
+export interface Skill { spell: SpellId; x: number; z: number; t: number }
 export interface Orb { id: number; kind: OrbKind; x: number; z: number; t: number }
 
 export type GameEvent =
@@ -199,6 +262,9 @@ export type GameEvent =
   | { type: 'sourceWake' | 'sourceHit' | 'sourceBreak'; id: number }
   | { type: 'spawn' | 'bury'; id: number }
   | { type: 'win' }
+  /** Дверь распахнулась; ворота поехали в стороны; турель поднимается; босс проснулся, навёл лазер, выстрелил. */
+  | { type: 'doorOpen' | 'gateOpen'; index: number; x: number; z: number }
+  | { type: 'turretRise' | 'bossWake' | 'aim' | 'shell'; id: number }
   /** Засада: земля вокруг героя расступается. */
   | { type: 'ambush'; x: number; z: number }
   /** Герой впервые увидел портал посреди карты. */
@@ -210,13 +276,19 @@ export type GameEvent =
   /** Герой подошёл к обелиску: можно выбирать улучшение. obeliskBusy — мешают враги. */
   | { type: 'obelisk'; index: number }
   | { type: 'obeliskBusy' }
+  /** Герой подобрал навык; locked — пытается применить тот, которого у него ещё нет. */
+  | { type: 'skill'; spell: SpellId; x: number; z: number }
+  | { type: 'locked'; spell: SpellId }
   | { type: 'upgrade'; spell: SpellId; x: number; z: number }
   | { type: 'lightning'; points: { x: number; z: number }[] }
   | { type: 'shieldUp' | 'noMana' | 'noTarget' | 'poisoned' }
   /** wave — радиус ударной волны, 0 — волны нет. */
   | { type: 'teleport'; wave: number; fromX: number; fromZ: number; x: number; z: number }
   /** fresh — вещь получена впервые; при повторной зачистке второй такой не дают. */
-  | { type: 'reward'; item: Reward; fresh: boolean }
+  | { type: 'reward'; item: Reward | null; teaches: SpellId | null; fresh: boolean }
+  | { type: 'globeCast'; x: number; z: number }
+  | { type: 'globeEnd'; x: number; z: number; size: number }
+  | { type: 'hydraRise' | 'hydraShot'; hydra: number; x: number; z: number }
   | { type: 'portalOpen'; x: number; z: number }
   | { type: 'portalEnter'; to: LevelId }
 
@@ -243,19 +315,32 @@ function byPlace(list: Collider[]) {
   return map
 }
 
-const BUILD: Record<LevelId, () => Level> = { dungeon: buildDungeon, jungle: buildJungle, ship: buildShip, hell: buildHell }
+const BUILD: Record<LevelId, () => Level> = { dungeon: buildDungeon, jungle: buildJungle, ship: buildShip, hell: buildHell, city: buildCity }
+
+/** Уровни сложности: во сколько раз больше здоровья у врагов и во сколько раз больнее они бьют. */
+export const DIFFICULTY = {
+  easy: { name: 'Маменькин сосунок', hp: 0.65, damage: 0.65 },
+  normal: { name: 'Уверенный пользователь Microsoft Word', hp: 1, damage: 1 },
+  hard: { name: 'Не стыдно поздороваться за руку', hp: 1.25, damage: 1.25 },
+}
+export type Difficulty = keyof typeof DIFFICULTY
 
 export class World {
   readonly level: Level
+  readonly difficulty: Difficulty
   player: Player
   enemies: Enemy[]
   fireballs: Fireball[] = []
   meteors: Meteor[] = []
+  hydras: Hydra[] = []
+  globes: Globe[] = []
   spits: Spit[] = []
   /** Выбитые решётки вентиляции. */
   openVents: boolean[]
   chests: Chest[] = []
   orbs: Orb[] = []
+  /** Навыки, которые лежат в начале уровня. */
+  skills: Skill[] = []
   crystals: { x: number; z: number; charge: number }[]
   /** Номер кристалла, из которого маг сейчас тянет ману, или -1. */
   draining = -1
@@ -270,6 +355,11 @@ export class World {
   /** Портал посреди карты. */
   gate: { x: number; z: number; t: number } | null
   private gateSeen = false
+  /** Двери: открыта ли, кто ещё не выбежал. Ворота: сколько секунд открываются, -1 — закрыты. */
+  doors: { open: boolean; squad: EnemyKind[]; clock: number }[]
+  barriers: { t: number }[]
+  private barracksClock = 0
+  private nextBarrack = 0
   /** Какие засады уже сработали и сколько врагов ещё вылезает. */
   private sprung: boolean[]
   private emerging = 0
@@ -298,19 +388,25 @@ export class World {
   private bins = new Map<number, Collider[]>()
   private blocked: Uint8Array
 
-  constructor(seed = 1, level: LevelId | Level = 'dungeon', carry: Carry = NEW_HERO) {
+  constructor(seed = 1, level: LevelId | Level = 'dungeon', carry: Carry = NEW_HERO, difficulty: Difficulty = 'normal') {
     this.seed = seed
+    this.difficulty = difficulty
     this.level = typeof level === 'object' ? level : BUILD[level]()
     this.crystals = this.level.crystals.map((c) => ({ ...c, charge: TUNING.crystal.charge }))
     this.gate = this.level.gate && { ...this.level.gate, t: 9 }
     this.sprung = this.level.ambushes.map(() => false)
     this.openVents = this.level.vents.map(() => false)
+    this.doors = (this.level.doors ?? []).map(() => ({ open: false, squad: [], clock: 0 }))
+    this.barriers = (this.level.barriers ?? []).map(() => ({ t: -1 }))
+    this.barracksClock = TUNING.barracks.first
+    for (const b of this.level.barriers ?? []) this.level.grid.fill(b.x, b.z, b.w, b.h)
+    if (this.barriers.length) this.level.grid.finalize()
     this.obelisks = this.level.obelisks.map((o) => ({ ...o, used: false }))
     this.spells = spellsAt(carry.levels)
     const s = this.level.spawn
     this.player = { x: s.x, z: s.z, px: s.x, pz: s.z, vx: 0, vz: 0, rot: Math.PI, hp: TUNING.player.hp, cooldown: 0, sinceHurt: 99, dead: false, mana: TUNING.player.mana,
-      channel: false, meteorCd: 0, lightningCd: 0, shieldCd: 0, teleportCd: 0, shield: 0, poison: 0,
-      orbs: { ...NEW_HERO.orbs, ...carry.orbs }, levels: { ...carry.levels }, armor: carry.armor, items: [...carry.items] }
+      channel: false, meteorCd: 0, lightningCd: 0, shieldCd: 0, teleportCd: 0, hydraCd: 0, globeCd: 0, fieldUp: false, shield: 0, poison: 0,
+      orbs: { ...NEW_HERO.orbs, ...carry.orbs }, levels: { ...carry.levels }, armor: 0, items: [...carry.items] }
     this.player.mana = this.maxMana
     this.player.hp = this.maxHp
     this.enemies = this.level.enemies.map(({ x, z, kind, vent }) => this.make(kind, x, z, vent))
@@ -320,13 +416,106 @@ export class World {
     this.blocked = this.level.blocked
     for (const c of this.level.chests) this.chests.push({ id: this.nextId++, x: c.x, z: c.z, t: 9, hp: TUNING.loot.chestHp, ready: true })
     this.rebuildObstacles()
+    this.placeSkills()
   }
+
+  /**
+   * Для проверки поздних уровней: герой получает всё, что дали бы предыдущие, — навыки, вещи, сферы и улучшения обелисков.
+   * Виды сфер и улучшения случайны. Добавляется только недостающее, поэтому повторный вызов ничего не удвоит. null — добавлять нечего.
+   */
+  catchUp(): { orbs: number; life: number; upgrades: number } | null {
+    const p = this.player, before = LEVELS.slice(0, Math.max(0, LEVELS.indexOf(this.level.id))), due = { orbs: 0, life: 0, upgrades: 0 }
+    if (p.dead) return null
+    let changed = false
+    for (const id of before) {
+      const l = BUILD[id]()
+      due.upgrades += l.obelisks.length + l.springs.length
+      due.orbs += l.chests.length + Math.round(l.ambushes.length * TUNING.ambush.count * TUNING.ambush.big)
+      for (const { kind } of l.enemies) {
+        if (boss(kind)) { due.life++; due.orbs += TUNING.bossOrbs } else if (TUNING.enemies[kind].loot) due.orbs++
+      }
+      if (l.reward && this.take(l.reward)) changed = true
+      if (l.teaches && !p.levels[l.teaches]) { p.levels[l.teaches] = 1; changed = true }
+    }
+    for (const spell of foundBy(before.length)) if (!p.levels[spell]) { p.levels[spell] = 1; changed = true }
+    this.skills = this.skills.filter((k) => !p.levels[k.spell])
+    const orbs = Math.max(0, due.orbs - ORB_KINDS.reduce((n, k) => n + p.orbs[k], 0)), life = Math.max(0, due.life - p.orbs.life)
+    for (let i = 0; i < orbs; i++) p.orbs[this.anyOrb()]++
+    p.orbs.life += life
+    let upgrades = 0
+    for (let left = due.upgrades - SPELL_IDS.reduce((n, s) => n + Math.max(0, p.levels[s] - 1), 0); left > 0; left--) {
+      const open = SPELL_IDS.filter((s) => p.levels[s] > 0 && p.levels[s] < MAX_LEVEL)
+      if (!open.length) break
+      p.levels[open[Math.floor(this.rand() * open.length)]]++
+      upgrades++
+    }
+    if (!changed && !orbs && !life && !upgrades) return null
+    this.spells = spellsAt(p.levels)
+    p.hp = this.maxHp
+    p.mana = this.maxMana
+    return { orbs, life, upgrades }
+  }
+
+  /** Герой надевает вещь. false — такая у него уже есть. */
+  private take(item: Reward): boolean {
+    const p = this.player
+    if (p.items.some((i) => i.id === item.id)) return false
+    p.items.push(item)
+    return true
+  }
+
+  /** Сколько свойства дают все надетые вещи вместе. */
+  private worn(trait: 'heal' | 'field' | 'speed') { return this.player.items.reduce((n, i) => n + (i[trait] ?? 0), 0) }
+  /** Скорость бега с учётом вещей. */
+  get speed() { return TUNING.player.speed * (1 + this.worn('speed')) }
+
+  /** У входа лежит навык этого уровня и все прежние, которые герой пропустил. */
+  private placeSkills() {
+    const T = TUNING.skill, { spawn: s, grid, colliders, crystals, puddles, pools } = this.level
+    const clear = (x: number, z: number) => [0, 1, 2, 3, 4, 5, 6, 7].every((i) => !grid.isSolid(Math.floor((x + Math.sin(i * 0.785) * 1.4) / CELL), Math.floor((z + Math.cos(i * 0.785) * 1.4) / CELL)))
+      && !this.blocked[this.cellOf(x, z)] && grid.lineOfSight(s.x, s.z, x, z)
+      && ![...colliders, ...puddles, ...pools].some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 1.3) && !crystals.some((c) => Math.hypot(c.x - x, c.z - z) < 3)
+    for (const spell of foundBy(LEVELS.indexOf(this.level.id) + 1)) {
+      if (this.player.levels[spell]) continue
+      const gap = this.level.id === LEVELS[0] ? T.first : T.gap
+      let at: { x: number; z: number } | null = null
+      // Ищем место, начиная с верха экрана и расходясь в обе стороны; не нашлось — ближе к герою.
+      for (let r = gap; r > 1 && !at; r -= 1) for (let i = 0; i < 24 && !at; i++) {
+        const a = Math.PI * -0.75 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * (Math.PI / 12), x = s.x + Math.sin(a) * r, z = s.z + Math.cos(a) * r
+        if (clear(x, z) && this.skills.every((q) => Math.hypot(q.x - x, q.z - z) >= T.apart)) at = { x, z }
+      }
+      this.skills.push({ spell, ...(at ?? { x: s.x, z: s.z }), t: 0 })
+    }
+  }
+
+  private stepSkills(dt: number) {
+    const T = TUNING.skill, p = this.player
+    this.skills = this.skills.filter((k) => {
+      k.t += dt
+      const dx = p.x - k.x, dz = p.z - k.z, d = Math.hypot(dx, dz)
+      if (k.t < T.wait || p.dead) return true
+      if (d < T.pickup) {
+        p.levels[k.spell] = Math.max(1, p.levels[k.spell])
+        this.spells = spellsAt(p.levels)
+        this.events.push({ type: 'skill', spell: k.spell, x: k.x, z: k.z })
+        return false
+      }
+      if (d < T.magnet && this.level.grid.lineOfSight(k.x, k.z, p.x, p.z)) {
+        const v = Math.min(1, (dt * (2 + 8 * (1 - d / T.magnet))) / d)
+        k.x += dx * v; k.z += dz * v
+      }
+      return true
+    })
+  }
+
+  /** Полное здоровье врага на выбранной сложности. */
+  fullHp(kind: EnemyKind) { return TUNING.enemies[kind].hp * DIFFICULTY[this.difficulty].hp }
 
   private make(kind: EnemyKind, x: number, z: number, vent = -1): Enemy {
     return {
-      id: this.nextId++, kind, burn: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: TUNING.enemies[kind].hp,
-      state: vent >= 0 ? 'hidden' : kind === 'xeno' ? 'lurk' : 'idle', timer: 1 + this.rand() * 4, vent, awake: false, wait: this.rand() * 0.9, path: [], leapCd: 0, span: 1, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
-      shield: kind === 'arachnid' ? TUNING.arachnid.shield : 0, sinceHurt: 99, spring: -1,
+      id: this.nextId++, kind, burn: 0, shock: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: this.fullHp(kind),
+      state: vent >= 0 || kind === 'turret' ? 'hidden' : kind === 'tank' ? 'dormant' : kind === 'xeno' ? 'lurk' : 'idle', timer: 1 + this.rand() * 4, vent, awake: false, wait: this.rand() * 0.9, path: [], leapCd: 0, span: 1, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
+      shield: fieldOf(kind)?.shield ?? 0, sinceHurt: 99, spring: -1,
     }
   }
 
@@ -339,12 +528,15 @@ export class World {
   /** Герой стоит в луже. */
   get wet() { const p = this.player; return this.level.puddles.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < o.r) }
 
-  get carry(): Carry { const { orbs, levels, armor, items } = this.player; return { orbs: { ...orbs }, levels: { ...levels }, armor, items: [...items] } }
+  get carry(): Carry { const { orbs, levels, items } = this.player; return { orbs: { ...orbs }, levels: { ...levels }, items: [...items] } }
 
   /** Живые враги; источники считаются отдельно. */
-  get alive() { return this.enemies.reduce((n, e) => n + (e.state === 'dead' || e.kind === 'source' ? 0 : 1), 0) }
+  get alive() { return this.enemies.reduce((n, e) => n + (e.state === 'dead' || !counted(e) ? 0 : 1), 0) }
   /** Сколько врагов было всего, вместе с порождёнными источниками. */
-  get total() { return this.buried + this.enemies.reduce((n, e) => n + (e.kind === 'source' ? 0 : 1), 0) }
+  /** Ворота, которые ещё закрыты. */
+  get gates() { return (this.level.barriers ?? []).map((g) => ({ x: (g.x + g.w / 2) * CELL, z: (g.z + g.h / 2) * CELL })).filter((_, i) => this.barriers[i].t < 0) }
+
+  get total() { return this.buried + this.enemies.reduce((n, e) => n + (counted(e) ? 1 : 0), 0) }
   /** Источники, которые ещё не разрушены. */
   get sources() { return this.enemies.filter((e) => e.kind === 'source' && e.state !== 'dead') }
 
@@ -360,17 +552,24 @@ export class World {
     this.stepPlayer(dt, input)
     this.updateFlow()
     const left = this.alive
-    this.hunting = left <= TUNING.hunt.left && this.total - left >= TUNING.hunt.killed
+    // Пока ворота закрыты, те, кто за ними, на охоту не выходят.
+    const sealed = this.barriers.length > 0 && this.barriers.every((b) => b.t < TUNING.barrier.slide)
+    this.hunting = !sealed && left <= TUNING.hunt.left && this.total - left >= TUNING.hunt.killed
     this.hunters = this.enemies.reduce((n, e) => n + (e.awake && !absent(e) ? 1 : 0), 0)
     this.sightClock -= dt
     this.stepAmbush()
+    this.stepBarriers(dt)
+    this.stepDoors(dt)
     for (const e of this.enemies) this.stepEnemy(e, dt)
     this.bury()
     this.separate()
     this.stepSpits(dt)
+    this.stepHydras(dt)
     this.stepFireballs(dt)
+    this.stepGlobes(dt)
     this.stepMeteors(dt)
     this.stepLoot(dt)
+    this.stepSkills(dt)
     this.stepCrystals(dt)
     this.stepPortal(dt)
     this.stepObelisks(dt)
@@ -378,13 +577,14 @@ export class World {
     if (!this.won && !this.player.dead && this.alive === 0 && !this.sources.length) {
       this.won = true
       this.events.push({ type: 'win' })
-      const item = this.level.reward
-      const fresh = !this.player.items.some((i) => i.id === item.id)
-      if (fresh) {
-        this.player.items.push(item)
-        this.player.armor = Math.round((this.player.armor + item.armor) * 100) / 100
+      const { reward: item = null, teaches = null } = this.level, p = this.player
+      const fresh = item ? this.take(item) : !!teaches && !p.levels[teaches]
+      if (teaches && !p.levels[teaches]) {
+        p.levels[teaches] = 1
+        this.spells = spellsAt(p.levels)
+        this.events.push({ type: 'skill', spell: teaches, x: p.x, z: p.z })
       }
-      this.events.push({ type: 'reward', item, fresh })
+      this.events.push({ type: 'reward', item, teaches, fresh })
     }
   }
 
@@ -393,31 +593,44 @@ export class World {
     p.px = p.x; p.pz = p.z
     let mx = 0, mz = 0
     const F = this.spells.flame
+    for (const spell of LEARNED) {
+      if (!input[spell] || p.levels[spell]) continue
+      input = { ...input, [spell]: false }
+      if (this.refuseClock > 0 || p.dead) continue
+      this.refuseClock = 0.6
+      this.events.push({ type: 'locked', spell })
+    }
     p.channel = !p.dead && input.flame && p.mana >= (p.channel ? F.cost * dt : F.minMana)
     if (!p.dead) p.mana = Math.max(0, Math.min(this.maxMana, p.mana + (this.manaRegen - (p.channel ? F.cost : 0)) * dt))
     p.lightningCd = Math.max(0, p.lightningCd - dt)
     p.shieldCd = Math.max(0, p.shieldCd - dt)
     p.teleportCd = Math.max(0, p.teleportCd - dt)
+    p.hydraCd = Math.max(0, p.hydraCd - dt)
+    p.globeCd = Math.max(0, p.globeCd - dt)
     this.refuseClock -= dt
     if (p.poison > 0 && !p.dead) {
       p.poison = Math.max(0, p.poison - dt)
       p.sinceHurt = 0
-      this.loseHp(TUNING.poisonDps * dt)
+      this.loseHp(TUNING.poisonDps * DIFFICULTY[this.difficulty].damage * dt)
     }
     p.meteorCd = Math.max(0, p.meteorCd - dt)
     if (!p.dead) {
       const l = Math.hypot(input.moveX, input.moveZ)
       // Со струёй огня маг стоит на месте.
       const k = (p.channel ? 0 : l > 1 ? 1 / l : 1) * (this.wet ? TUNING.puddle.slow : 1)
-      mx = input.moveX * k * T.speed
-      mz = input.moveZ * k * T.speed
+      mx = input.moveX * k * this.speed
+      mz = input.moveZ * k * this.speed
       const ax = input.aimX - p.x, az = input.aimZ - p.z
       if (Math.hypot(ax, az) > 0.3) {
         const d = angleDelta(p.rot, heading(ax, az))
         p.rot += p.channel ? Math.max(-F.turn * dt, Math.min(F.turn * dt, d)) : d * Math.min(1, dt * 22)
       }
       p.sinceHurt += dt
-      if (p.sinceHurt > T.regenDelay) p.hp = Math.min(this.maxHp, p.hp + T.regen * dt)
+      // Сердце демона лечит всегда, а собственные раны затягиваются только в покое.
+      p.hp = Math.min(this.maxHp, p.hp + (this.worn('heal') + (p.sinceHurt > T.regenDelay ? T.regen : 0)) * dt)
+      const { capacity } = this.spells.shield
+      if (p.shield < capacity) p.shield = Math.min(capacity, p.shield + this.worn('field') * dt)
+      if (p.shield >= TUNING.faintField) p.fieldUp = true
     }
     const a = Math.min(1, T.accel * dt)
     p.vx += (mx - p.vx) * a
@@ -430,6 +643,8 @@ export class World {
     if (p.dead) return
     if (input.shield && p.shieldCd === 0 && p.shield < this.spells.shield.capacity && this.pay(this.spells.shield.cost)) this.castShield()
     if (input.teleport && p.teleportCd === 0) this.castTeleport(input)
+    if (input.hydra && p.hydraCd === 0 && this.pay(this.spells.hydra.cost)) this.castHydra(input)
+    if (input.globe && p.globeCd === 0 && this.pay(this.spells.globe.cost)) this.castGlobe(input)
     if (p.channel) this.burn(dt)
     else if (input.flame && p.mana < F.minMana) this.refuse('noMana')
     else if (input.meteor && p.meteorCd === 0) { if (this.pay(this.spells.meteor.cost)) this.castMeteor(input) }
@@ -454,7 +669,60 @@ export class World {
     const S = this.spells.shield, p = this.player
     p.shieldCd = S.cooldown
     p.shield = S.capacity
+    p.fieldUp = true
     this.events.push({ type: 'shieldUp' })
+  }
+
+  /** Гидра вырастает под курсором; если там стена или мебель — ближе к герою. Лишняя сменяет самую старую. */
+  private castHydra(input: Input) {
+    const H = this.spells.hydra, T = TUNING.hydras, p = this.player
+    const dx = input.aimX - p.x, dz = input.aimZ - p.z, d = Math.hypot(dx, dz) || 1
+    const reach = Math.min(d, H.reach, this.level.grid.raycast(p.x, p.z, dx / d, dz / d, H.reach + 2) - T.radius - 0.05)
+    const { x, z } = this.landing(dx / d, dz / d, reach, T.radius) ?? p
+    p.hydraCd = H.cooldown
+    if (this.hydras.length >= T.max) this.hydras.shift()
+    const hydra: Hydra = { id: this.nextId++, x, z, t: 0, wait: T.first, rot: heading(dx, dz) }
+    this.hydras.push(hydra)
+    this.events.push({ type: 'hydraRise', hydra: hydra.id, x, z })
+  }
+
+  private stepHydras(dt: number) {
+    const H = this.spells.hydra
+    this.hydras = this.hydras.filter((h) => {
+      h.t += dt
+      h.wait -= dt
+      if (h.t >= H.life) return false
+      if (h.wait > 0) return true
+      const e = this.prey(h, H.range)
+      if (!e) { h.wait = TUNING.hydras.look; return true }
+      h.wait += H.every
+      // Бьёт на упреждение: туда, где враг окажется к прилёту шара.
+      const lead = Math.hypot(e.x - h.x, e.z - h.z) / this.spells.fireball.speed / dt
+      let tx = e.x + (e.x - e.px) * lead, tz = e.z + (e.z - e.pz) * lead
+      if (!this.level.grid.lineOfSight(h.x, h.z, tx, tz)) { tx = e.x; tz = e.z }
+      const d = Math.hypot(tx - h.x, tz - h.z)
+      const dx = d > 0.05 ? (tx - h.x) / d : Math.sin(h.rot), dz = d > 0.05 ? (tz - h.z) / d : Math.cos(h.rot)
+      h.rot = heading(dx, dz)
+      this.launch(h, dx, dz, H)
+      this.events.push({ type: 'hydraShot', hydra: h.id, x: h.x, z: h.z })
+      return true
+    })
+  }
+
+  /** Ближайший враг, до которого шар долетит; если все за мебелью — просто ближайший видимый. Спящих гидра не будит. */
+  private prey(from: { x: number; z: number }, range: number): Enemy | null {
+    const seen = this.enemies
+      .map((e) => ({ e, d: Math.hypot(e.x - from.x, e.z - from.z) }))
+      .filter(({ e, d }) => d < range && !absent(e) && e.state !== 'dormant' && this.level.grid.lineOfSight(from.x, from.z, e.x, e.z))
+      .sort((a, b) => a.d - b.d)
+    const clear = ({ e, d }: (typeof seen)[number]) => {
+      const ux = (e.x - from.x) / (d || 1), uz = (e.z - from.z) / (d || 1), end = d - TUNING.enemies[e.kind].radius
+      return !this.obstacles.some((c) => {
+        const along = (c.x - from.x) * ux + (c.z - from.z) * uz
+        return !c.low && along > 0 && along < end && Math.abs((c.x - from.x) * uz - (c.z - from.z) * ux) < c.r + this.spells.fireball.radius * 0.5
+      })
+    }
+    return (seen.find(clear) ?? seen[0])?.e ?? null
   }
 
   /** Маг мгновенно оказывается под курсором; если там стена или темнота — у последней видимой точки перед ней. */
@@ -530,11 +798,16 @@ export class World {
     if (d < 0.05) { dx = Math.sin(p.rot); dz = Math.cos(p.rot) } else { dx /= d; dz /= d }
     p.cooldown = F.cooldown
     p.rot = heading(dx, dz)
-    // Старт из руки, но не сквозь стену.
-    const off = Math.min(0.8, Math.max(0, this.level.grid.raycast(p.x, p.z, dx, dz, 2) - F.radius - 0.05))
-    const x = p.x + dx * off, z = p.z + dz * off
-    this.fireballs.push({ id: this.nextId++, x, z, px: x, pz: z, dx, dz, life: F.life })
-    this.events.push({ type: 'cast', x, z })
+    this.events.push({ type: 'cast', ...this.launch(p, dx, dz, F) })
+  }
+
+  /** Выпускает огненный шар: старт чуть впереди стрелка, но не сквозь стену. */
+  private launch(from: { x: number; z: number }, dx: number, dz: number, { damage, splash, splashRadius }: { damage: number; splash: number; splashRadius: number }) {
+    const F = this.spells.fireball
+    const off = Math.min(0.8, Math.max(0, this.level.grid.raycast(from.x, from.z, dx, dz, 2) - F.radius - 0.05))
+    const x = from.x + dx * off, z = from.z + dz * off
+    this.fireballs.push({ id: this.nextId++, x, z, px: x, pz: z, dx, dz, life: F.life, damage, splash, splashRadius })
+    return { x, z }
   }
 
   /** Струя огня: наносит урон всем в расширяющейся полосе перед магом. */
@@ -551,14 +824,58 @@ export class World {
     for (const c of [...this.chests]) if (c.ready && inside(c.x, c.z, TUNING.loot.chestRadius)) this.hurtChest(c, F.dps * F.tick)
     for (const e of this.enemies) {
       if (absent(e) || !inside(e.x, e.z, TUNING.enemies[e.kind].radius)) continue
-      e.hp -= this.guard(e, F.dps * F.tick, dx, dz)
-      if (e.hp <= 0) { this.kill(e, dx, dz, 5); continue }
-      if (e.kind === 'source') { this.wake(e); continue }
-      if (e.burn <= 0) this.alertNear(e)
-      e.burn = 0.3
-      e.unseen = 0
-      if (e.state === 'idle' || e.state === 'wander' || e.state === 'notice' || e.state === 'lurk' || e.state === 'stalk') this.rouse(e)
+      if (this.sear(e, F.dps * F.tick, dx, dz)) e.burn = 0.3
     }
+  }
+
+  /** Непрерывный урон огнём или током: не отбрасывает, но замедляет. true — враг живой и продолжает гореть. */
+  private sear(e: Enemy, dmg: number, dx: number, dz: number): boolean {
+    e.hp -= this.guard(e, dmg, dx, dz)
+    if (e.hp <= 0) { this.kill(e, dx, dz, 5); return false }
+    if (e.kind === 'source') { this.wake(e); return false }
+    if (e.burn <= 0 && e.shock <= 0) this.alertNear(e)
+    e.unseen = 0
+    if (e.state === 'idle' || e.state === 'wander' || e.state === 'notice' || e.state === 'lurk' || e.state === 'stalk') this.rouse(e)
+    return true
+  }
+
+  private castGlobe(input: Input) {
+    const G = this.spells.globe, p = this.player
+    const dx = input.aimX - p.x, dz = input.aimZ - p.z, d = Math.hypot(dx, dz)
+    const ux = d < 0.05 ? Math.sin(p.rot) : dx / d, uz = d < 0.05 ? Math.cos(p.rot) : dz / d
+    p.globeCd = G.cooldown
+    p.rot = heading(ux, uz)
+    const globe: Globe = { id: this.nextId++, x: p.x, z: p.z, px: p.x, pz: p.z, dx: ux, dz: uz, t: 0, clock: 0, left: G.power, full: G.power }
+    this.globes.push(globe)
+    this.events.push({ type: 'globeCast', x: p.x, z: p.z })
+  }
+
+  /** Шар пролетает над мебелью и гаснет о стену, по времени или истратив весь запас. */
+  private stepGlobes(dt: number) {
+    const G = this.spells.globe, { grid } = this.level
+    this.globes = this.globes.filter((g) => {
+      g.px = g.x; g.pz = g.z
+      g.t += dt
+      g.x += g.dx * G.speed * dt
+      g.z += g.dz * G.speed * dt
+      g.clock += dt
+      if (g.clock >= G.tick) {
+        g.clock -= G.tick
+        const near = (b: { x: number; z: number }, r: number) => Math.hypot(b.x - g.x, b.z - g.z) < G.radius * globeSize(g) + r && grid.lineOfSight(g.px, g.pz, b.x, b.z)
+        for (const c of [...this.chests]) if (c.ready && near(c, 0)) this.hurtChest(c, G.dps * G.tick)
+        for (const e of this.enemies) {
+          if (g.left <= 0) break
+          if (absent(e) || e.state === 'dormant' || !near(e, TUNING.enemies[e.kind].radius)) continue
+          // Из запаса уходит только нанесённый урон, лишнее на добивании не пропадает.
+          const dmg = Math.min(G.dps * G.tick, g.left, e.hp + e.shield)
+          g.left = Math.max(0, g.left - dmg)
+          if (this.sear(e, dmg, g.dx, g.dz)) e.shock = 0.3
+        }
+      }
+      if (g.left > 0 && g.t < G.life && !grid.isSolid(Math.floor((g.x + g.dx * 0.5) / CELL), Math.floor((g.z + g.dz * 0.5) / CELL))) return true
+      this.events.push({ type: 'globeEnd', x: g.px, z: g.pz, size: globeSize(g) })
+      return false
+    })
   }
 
   /** Метеор падает туда, куда смотрит курсор, но только в видимую точку. */
@@ -629,7 +946,7 @@ export class World {
       gate.t += dt
       if (!this.gateSeen && away < P.notice && this.level.grid.lineOfSight(p.x, p.z, gate.x, gate.z)) { this.gateSeen = true; this.events.push({ type: 'gateSeen', last: !this.level.next }) }
       // С последнего уровня он ведёт в начало: всё собранное остаётся у героя.
-      if (away < P.radius) this.enterPortal(this.level.next ?? 'dungeon')
+      if (away < P.radius && (this.level.next || gate.t > 3)) this.enterPortal(this.level.next ?? 'dungeon')
     }
     if (!this.won || !this.level.next) return
     if (!this.portal) {
@@ -698,7 +1015,7 @@ export class World {
   /** Тратит обелиск, у которого стоит герой, на заклинание. false — нельзя: обелиск далеко или пуст, либо уровень уже высший. */
   upgrade(index: number, spell: SpellId): boolean {
     const o = this.obelisks[index], p = this.player
-    if (!o || o.used || p.dead || p.levels[spell] >= MAX_LEVEL || Math.hypot(o.x - p.x, o.z - p.z) >= (o.range ?? TUNING.obelisk.range)) return false
+    if (!o || o.used || p.dead || !p.levels[spell] || p.levels[spell] >= MAX_LEVEL || Math.hypot(o.x - p.x, o.z - p.z) >= (o.range ?? TUNING.obelisk.range)) return false
     o.used = true
     p.levels[spell]++
     this.spells = spellsAt(p.levels)
@@ -757,6 +1074,12 @@ export class World {
     this.obstacles = [...this.level.colliders, ...ready.map((c) => ({ x: c.x, z: c.z, r }))]
     this.bins = byPlace(this.obstacles)
     this.blocked = this.level.blocked.slice()
+    // Закрытые ворота — та же стена.
+    this.barriers.forEach((b, i) => {
+      if (b.t >= TUNING.barrier.slide) return
+      const g = this.level.barriers![i]
+      for (let j = 0; j < g.h; j++) for (let k = 0; k < g.w; k++) this.blocked[(g.z + j) * w + g.x + k] = 1
+    })
     for (const c of ready) {
       const cx = Math.floor(c.x / CELL), cz = Math.floor(c.z / CELL)
       for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) {
@@ -799,14 +1122,14 @@ export class World {
     const x = f.x - f.dx * 0.3, z = f.z - f.dz * 0.3
     this.events.push({ type: 'explode', x, z })
     for (const c of [...this.chests]) {
-      if (c.ready && Math.hypot(c.x - f.x, c.z - f.z) < TUNING.loot.chestRadius + F.radius + 0.3) this.hurtChest(c, F.damage * k)
+      if (c.ready && Math.hypot(c.x - f.x, c.z - f.z) < TUNING.loot.chestRadius + F.radius + 0.3) this.hurtChest(c, f.damage * k)
     }
     for (const e of this.enemies) {
       if (absent(e)) continue
-      if (e === direct) { this.hurtEnemy(e, F.damage * k, f.dx, f.dz); continue }
+      if (e === direct) { this.hurtEnemy(e, f.damage * k, f.dx, f.dz); continue }
       const dx = e.x - x, dz = e.z - z, d = Math.hypot(dx, dz)
-      if (d < F.splashRadius * k && this.level.grid.lineOfSight(x, z, e.x, e.z)) {
-        this.hurtEnemy(e, F.splash * k, dx / (d || 1), dz / (d || 1))
+      if (d < f.splashRadius * k && this.level.grid.lineOfSight(x, z, e.x, e.z)) {
+        this.hurtEnemy(e, f.splash * k, dx / (d || 1), dz / (d || 1))
       }
     }
   }
@@ -862,7 +1185,10 @@ export class World {
     if (boss(e.kind)) for (let i = 0; i <= TUNING.bossOrbs; i++) {
       const a = (i / (TUNING.bossOrbs + 1)) * Math.PI * 2
       this.dropOrb(i ? this.anyOrb() : 'life', e.x + Math.sin(a) * 1.5, e.z + Math.cos(a) * 1.5)
-    } else if (T.loot) this.dropOrb(this.anyOrb(), e.x, e.z)
+    } else if (e.kind === 'turret' || (e.kind === 'sergeant' && e.spring < 0)) for (const s of [-0.8, 0.8]) this.dropOrb(this.anyOrb(), e.x + s, e.z - s)
+    // Подкрепления бесконечны, поэтому бонусов с них нет: иначе силу можно копить без предела.
+    else if (T.loot && e.spring < 0) this.dropOrb(this.anyOrb(), e.x, e.z)
+    if (e.kind === 'tank') this.freeCity()
     this.alertNear(e)
   }
 
@@ -880,11 +1206,15 @@ export class World {
     e.px = e.x; e.pz = e.z
     e.timer -= dt
     e.burn = Math.max(0, e.burn - dt)
+    e.shock = Math.max(0, e.shock - dt)
     if (e.kind === 'source') { this.stepSource(e); return }
-    if (e.kind === 'arachnid' && e.state !== 'dead') {
+    const field = fieldOf(e.kind)
+    if (field && e.state !== 'dead') {
       e.sinceHurt += dt
-      if (e.sinceHurt > TUNING.arachnid.calm) e.shield = Math.min(TUNING.arachnid.shield, e.shield + TUNING.arachnid.refill * dt)
+      if (e.sinceHurt > field.calm) e.shield = Math.min(field.shield, e.shield + field.refill * dt)
     }
+    if (e.kind === 'turret') { this.stepTurret(e, dt); return }
+    if (e.kind === 'tank') { this.stepTank(e, dt); return }
     let mx = 0, mz = 0, face: number | null = null
     const dx = p.x - e.x, dz = p.z - e.z, dist = Math.hypot(dx, dz)
     const sees = !p.dead && e.state !== 'dead' && dist < T.sight && grid.lineOfSight(e.x, e.z, p.x, p.z)
@@ -925,7 +1255,7 @@ export class World {
           this.events.push({ type: 'enemyAttack', id: e.id })
           break
         }
-        const dir = this.steer(e), v = T.run * (e.burn > 0 ? this.spells.flame.slow : 1)
+        const dir = this.steer(e), v = T.run * (e.burn > 0 || e.shock > 0 ? this.spells.flame.slow : 1)
         mx = dir.x * v; mz = dir.z * v
         if (dir.x || dir.z) face = heading(dir.x, dir.z)
         break
@@ -938,6 +1268,7 @@ export class World {
           if (e.kind === 'spitter') { if (!p.dead) this.spit(e) }
           else if (e.kind === 'imp' && !close) { if (!p.dead) this.spit(e) }
           else if (e.kind === 'gorgon') { if (!p.dead) this.volley(e) }
+          else if (e.kind === 'trooper' || e.kind === 'sergeant') this.openFire(e)
           else if (e.kind === 'arachnid') {
             if (!close) { e.state = 'burst'; e.timer = TUNING.arachnid.burst; e.wait = 0; break }
             this.events.push({ type: 'stomp', id: e.id, x: e.x, z: e.z })
@@ -945,7 +1276,14 @@ export class World {
           } else if (sees && dist < T.reach && Math.abs(angleDelta(e.rot, heading(dx, dz))) < 1.1) this.hurtPlayer(T.damage, T.poison, e)
         }
         break
+      case 'sortie':
+        // Выбегает из двери прямо, не глядя по сторонам.
+        mx = e.tx * T.run; mz = e.tz * T.run
+        face = heading(e.tx, e.tz)
+        if (e.timer <= 0) e.state = 'chase'
+        break
       case 'burst': {
+        if (e.kind !== 'arachnid') { this.stepBurst(e, dt); break }
         // Очередь идёт туда, куда смотрит корпус, а он поворачивается медленно: от неё можно убежать вбок.
         const A = TUNING.arachnid, turn = A.turn * dt
         e.rot += Math.max(-turn, Math.min(turn, angleDelta(e.rot, heading(dx, dz))))
@@ -966,6 +1304,13 @@ export class World {
           mx = dir.x * v; mz = dir.z * v
           face = heading(dx, dz)
         }
+        // Солдаты между очередями держат дистанцию: подходят на выстрел, расходятся вбок, а вплотную пятятся.
+        else if (e.state === 'recover' && !p.dead && (e.kind === 'trooper' || e.kind === 'sergeant')) {
+          const side = e.id % 2 ? 1 : -1, back = dist < 5 ? 1 : 0.15
+          const dir = dist < TUNING.bullet.close && dist > 0.1 ? { x: (dz / dist) * side - (dx / dist) * back, z: (-dx / dist) * side - (dz / dist) * back } : this.steer(e)
+          mx = dir.x * T.run * 0.65; mz = dir.z * T.run * 0.65
+          face = heading(dx, dz)
+        }
         // Между плевками жирный понемногу подбирается ближе.
         else if (e.kind === 'spitter' && e.state === 'recover' && !p.dead && dist > TUNING.acid.close) {
           const dir = this.steer(e)
@@ -984,10 +1329,182 @@ export class World {
     this.collide(e, T.radius)
   }
 
+  private openFire(e: Enemy) {
+    const G = TUNING.guns[e.kind as keyof typeof TUNING.guns]
+    e.state = 'burst'; e.timer = G.shots * G.every - 0.02; e.wait = 0
+  }
+
+  /** Очередь летит туда, куда смотрит ствол, а доворачивает он не мгновенно. */
+  private stepBurst(e: Enemy, dt: number) {
+    const G = TUNING.guns[e.kind as keyof typeof TUNING.guns], p = this.player
+    this.turnTo(e, p.x, p.z, G.turn * dt)
+    if (e.timer <= 0 || p.dead) { e.state = 'recover'; e.timer = TUNING.enemies[e.kind].recover * (0.8 + this.rand() * 0.5); return }
+    if ((e.wait -= dt) <= 0) { e.wait += G.every; this.spit(e, e.rot + (this.rand() - 0.5) * 2 * G.spread) }
+  }
+
+  /** Поворачивает врага к точке не больше чем на max; возвращает, сколько ещё осталось. */
+  private turnTo(e: Enemy, x: number, z: number, max: number): number {
+    const d = angleDelta(e.rot, heading(x - e.x, z - e.z))
+    e.rot += Math.max(-max, Math.min(max, d))
+    return Math.max(0, Math.abs(d) - max)
+  }
+
+  /** Турель: ждёт в люке, поднимается, наводится и бьёт очередями. С места не сходит. */
+  private stepTurret(e: Enemy, dt: number) {
+    const T = TUNING.enemies.turret, G = TUNING.guns.turret, p = this.player, dist = Math.hypot(p.x - e.x, p.z - e.z)
+    if (e.state === 'dead' || p.dead) return
+    const sees = dist < T.range && this.level.grid.lineOfSight(e.x, e.z, p.x, p.z)
+    switch (e.state) {
+      case 'hidden':
+        if (this.won || !sees || dist > T.sight) return
+        e.state = 'rise'; e.timer = T.windup
+        e.rot = heading(p.x - e.x, p.z - e.z)
+        this.events.push({ type: 'turretRise', id: e.id })
+        return
+      case 'burst': this.stepBurst(e, dt); return
+      default: {
+        if (e.state === 'rise' && e.timer > 0) return
+        const left = this.turnTo(e, p.x, p.z, G.turn * dt)
+        if (e.timer <= 0 && sees && left < 0.15 && !this.won) this.openFire(e)
+        else if (e.timer <= 0) e.state = 'aim'
+      }
+    }
+  }
+
+  private inArena(x: number, z: number, gap = 0) {
+    const r = this.level.arena
+    return !!r && x > r.x * CELL + gap && x < (r.x + r.w) * CELL - gap && z > r.z * CELL + gap && z < (r.z + r.h) * CELL - gap
+  }
+
+  /** Танк бродит по площади, наводит лазер и бьёт почти мгновенными снарядами; вплотную топчет лапами. */
+  private stepTank(e: Enemy, dt: number) {
+    const T = TUNING.enemies.tank, K = TUNING.tank, S = TUNING.shell, p = this.player, dist = Math.hypot(p.x - e.x, p.z - e.z)
+    if (e.state === 'dead') return
+    const sees = !p.dead && this.level.grid.lineOfSight(e.x, e.z, p.x, p.z)
+    let speed = 0
+    if (e.state === 'dormant') {
+      if (p.dead || !this.inArena(p.x, p.z)) return
+      e.state = 'rise'; e.timer = K.wake
+      this.events.push({ type: 'bossWake', id: e.id })
+      return
+    }
+    // Упреждение: по бегущему прямо он не промахнётся.
+    const t = (dist / S.speed) * S.lead, ax = p.x + p.vx * t, az = p.z + p.vz * t
+    switch (e.state) {
+      case 'aim':
+        this.turnTo(e, ax, az, K.turn * dt)
+        speed = 0.3
+        if (e.timer > 0) break
+        if (!sees) { e.state = 'recover'; e.timer = 0.5; break }
+        e.state = 'burst'; e.wait = 0
+        e.timer = (e.hp < this.fullHp(e.kind) / 2 ? K.rage : K.shells) * K.every - 0.02
+        break
+      case 'burst':
+        this.turnTo(e, ax, az, K.track * dt)
+        if (e.timer <= 0 || p.dead) { e.state = 'recover'; e.timer = T.recover; break }
+        if ((e.wait -= dt) <= 0) { e.wait += K.every; this.shoot(e, 'shell', e.rot); this.events.push({ type: 'shell', id: e.id }) }
+        break
+      case 'windup':
+        if (e.timer > 0) break
+        this.events.push({ type: 'stomp', id: e.id, x: e.x, z: e.z })
+        if (sees && dist < T.reach) this.hurtPlayer(K.stomp, 0, e)
+        e.state = 'recover'; e.timer = T.recover * 0.6
+        break
+      default:
+        speed = 1
+        if (e.state === 'rise') speed = 0
+        if (!p.dead) this.turnTo(e, p.x, p.z, K.turn * 0.6 * dt)
+        if (e.timer > 0) break
+        if (e.state !== 'chase') { e.state = 'chase'; e.timer = 0.3 + this.rand() * 0.6; break }
+        if (sees && dist < T.reach - 0.4) { e.state = 'windup'; e.timer = K.rear; this.events.push({ type: 'enemyAttack', id: e.id }) }
+        else if (sees) { e.state = 'aim'; e.timer = T.windup; this.events.push({ type: 'aim', id: e.id }) }
+    }
+    // Ходит от точки к точке по площади, держась в десятке метров от героя.
+    let mx = 0, mz = 0
+    const wx = e.tx - e.x, wz = e.tz - e.z, far = Math.hypot(wx, wz)
+    if (far < 0.8 || Math.hypot(e.x - e.px, e.z - e.pz) < 0.002) {
+      for (let i = 0; i < 8; i++) {
+        const a = this.rand() * Math.PI * 2, r = 6 + this.rand() * 12, x = e.x + Math.sin(a) * r, z = e.z + Math.cos(a) * r, d = Math.hypot(x - p.x, z - p.z)
+        if (this.inArena(x, z, 4) && d > 7 && this.walkable(e, x, z)) { e.tx = x; e.tz = z; if (d < 24) break }
+      }
+    } else if (speed > 0) { mx = (wx / far) * T.run * speed; mz = (wz / far) * T.run * speed }
+    const k = Math.min(1, dt * 5)
+    e.vx += (mx - e.vx) * k; e.vz += (mz - e.vz) * k
+    e.x += e.vx * dt; e.z += e.vz * dt
+    this.collide(e, T.radius)
+  }
+
+  /** Босс повержен: подкреплений больше не будет, а на площади открывается портал на новый круг. */
+  private freeCity() {
+    const r = this.level.arena!, p = this.player, c = { x: (r.x + r.w / 2) * CELL, z: (r.z + r.h / 2) * CELL }
+    this.doors.forEach((d, i) => { if (this.level.doors![i].arena) { d.squad = []; d.open = false } })
+    if (Math.hypot(c.x - p.x, c.z - p.z) < 7) c.z += p.z > c.z ? -12 : 12
+    this.gate = { ...c, t: 0 }
+    this.events.push({ type: 'portalOpen', ...c })
+  }
+
+  /** Ворота открываются, только когда герой подошёл вплотную, и остаются открытыми. */
+  private stepBarriers(dt: number) {
+    const B = TUNING.barrier, p = this.player
+    this.barriers.forEach((b, i) => {
+      const g = this.level.barriers![i]
+      if (b.t < 0) {
+        const dx = p.x - Math.max(g.x * CELL, Math.min((g.x + g.w) * CELL, p.x)), dz = p.z - Math.max(g.z * CELL, Math.min((g.z + g.h) * CELL, p.z))
+        if (p.dead || Math.hypot(dx, dz) > B.range) return
+        b.t = 0
+        this.events.push({ type: 'gateOpen', index: i, x: (g.x + g.w / 2) * CELL, z: (g.z + g.h / 2) * CELL })
+      } else if (b.t < B.slide) {
+        b.t += dt
+        if (b.t < B.slide) return
+        this.level.grid.carve(g.x, g.z, g.w, g.h)
+        this.level.grid.finalize()
+        this.rebuildObstacles()
+      }
+    })
+  }
+
+  /** Двери: уличная один раз выпускает отряд, двери площади — подкрепления, пока жив босс. */
+  private stepDoors(dt: number) {
+    const D = TUNING.door, A = TUNING.barracks, p = this.player, list = this.level.doors
+    if (!list || p.dead) return
+    const open = (i: number, squad: EnemyKind[]) => {
+      const d = this.doors[i], { x, z } = list[i]
+      if (!d.open) this.events.push({ type: 'doorOpen', index: i, x, z })
+      d.open = true; d.squad.push(...squad); d.clock = 0.35
+    }
+    const tank = this.enemies.find((e) => e.kind === 'tank')
+    if (tank && tank.state !== 'dormant' && tank.state !== 'dead' && (this.barracksClock -= dt) <= 0) {
+      this.barracksClock = A.every
+      const inside = list.map((d, i) => (d.arena ? i : -1)).filter((i) => i >= 0)
+      const busy = this.enemies.reduce((n, e) => n + (e.spring === 0 && e.state !== 'dead' ? 1 : 0), 0)
+      // Сержанты живучее, поэтому копились бы на площади: держим их не больше той же доли, что и в отряде.
+      const chiefs = this.enemies.reduce((n, e) => n + (e.spring === 0 && e.kind === 'sergeant' && e.state !== 'dead' ? 1 : 0), 0)
+      const lead = Math.min(A.sergeants, Math.max(0, (A.brood * A.sergeants) / A.squad - chiefs))
+      if (inside.length && busy + A.squad <= A.brood) open(inside[this.nextBarrack++ % inside.length], [...Array<EnemyKind>(A.squad - lead).fill('trooper'), ...Array<EnemyKind>(lead).fill('sergeant')])
+    }
+    this.doors.forEach((d, i) => {
+      const { x, z, rot, arena } = list[i], nx = Math.sin(rot), nz = Math.cos(rot)
+      if (!d.open && !arena && Math.hypot(x + nx - p.x, z + nz - p.z) < D.range && this.level.grid.lineOfSight(x + nx * 0.5, z + nz * 0.5, p.x, p.z)) {
+        const squad = Array<EnemyKind>(D.troopers).fill('trooper')
+        for (let k = 0; k < D.sergeants; k++) squad.splice(4 + k * 9, 0, 'sergeant')
+        open(i, squad)
+      }
+      if ((d.clock -= dt) > 0) return
+      if (!d.squad.length) { if (arena && d.open && d.clock < -1.2) d.open = false; return }
+      const side = (this.rand() - 0.5) * 2.2, ex = x + nx * 0.9 + nz * side, ez = z + nz * 0.9 - nx * side
+      if (this.enemies.some((o) => !absent(o) && Math.hypot(o.x - ex, o.z - ez) < 0.8)) return
+      d.clock = D.every
+      const a = rot + (this.rand() - 0.5) * 1.5, e = this.make(d.squad.shift()!, ex, ez)
+      Object.assign(e, { state: 'sortie', timer: D.dash * (0.6 + this.rand()), rot, tx: Math.sin(a), tz: Math.cos(a), awake: true, spring: arena ? 0 : -1 })
+      this.enemies.push(e)
+      this.events.push({ type: 'spawn', id: e.id })
+    })
+  }
+
   /** Источник просыпается, когда герой входит в его зал, и рожает врагов, пока его не разрушат. */
   private stepSource(e: Enemy) {
     const S = TUNING.source, p = this.player
-    e.burn = 0
+    e.burn = e.shock = 0
     if (p.dead || e.state === 'dead') return
     if (e.state === 'dormant') {
       const r = this.level.springs[e.spring].room
@@ -1068,7 +1585,7 @@ export class World {
 
   /** Выстрел: angle — точно в эту сторону, иначе в героя с упреждением. */
   private spit(e: Enemy, angle?: number) {
-    const shot: Shot = e.kind === 'imp' ? 'fire' : e.kind === 'arachnid' ? 'plasma' : 'acid'
+    const shot: Shot = e.kind in TUNING.guns ? 'bullet' : e.kind === 'imp' ? 'fire' : e.kind === 'arachnid' ? 'plasma' : 'acid'
     const A = SHOTS[shot], p = this.player, d = Math.hypot(p.x - e.x, p.z - e.z), t = (d / A.speed) * A.lead
     const tx = p.x + p.vx * t - e.x, tz = p.z + p.vz * t - e.z
     this.shoot(e, shot, angle ?? heading(tx, tz))
@@ -1088,10 +1605,16 @@ export class World {
       const A = SHOTS[s.shot]
       s.px = s.x; s.pz = s.z
       s.life -= dt
-      s.x += s.dx * A.speed * dt; s.z += s.dz * A.speed * dt
-      const hit = !p.dead && Math.hypot(p.x - s.x, p.z - s.z) < TUNING.player.radius + A.radius
+      // Быстрый снаряд проходит шаг по частям, чтобы не проскочить сквозь цель.
+      let hit = false, wall = false
+      for (let n = Math.ceil((A.speed * dt) / 0.45), i = 0; i < n && !hit && !wall; i++) {
+        s.x += (s.dx * A.speed * dt) / n; s.z += (s.dz * A.speed * dt) / n
+        hit = !p.dead && Math.hypot(p.x - s.x, p.z - s.z) < TUNING.player.radius + A.radius
+        wall = !hit && this.hitsObstacle(s.x, s.z, A.radius * 0.6)
+      }
       if (hit) this.hurtPlayer(s.damage, s.poison, { x: s.x - s.dx, z: s.z - s.dz })
-      if (!hit && s.life > 0 && !this.hitsObstacle(s.x, s.z, A.radius * 0.6)) return true
+      if (!hit && s.life > 0 && !wall) return true
+      if (s.shot === 'shell' && !hit && Math.hypot(p.x - s.x, p.z - s.z) < TUNING.shell.blast) this.hurtPlayer(s.damage * TUNING.shell.splash, 0, s)
       this.events.push({ type: 'acidHit', shot: s.shot, x: s.x - s.dx * 0.3, z: s.z - s.dz * 0.3 })
       return false
     })
@@ -1154,7 +1677,7 @@ export class World {
         if (next === undefined) { e.state = 'lurk'; e.timer = 0.9; return stay }
         const dx = ((next % grid.w) + 0.5) * CELL - e.x, dz = (Math.floor(next / grid.w) + 0.5) * CELL - e.z, d = Math.hypot(dx, dz) || 1
         if (d < 0.6) e.path.shift()
-        const v = T.run * (e.burn > 0 ? this.spells.flame.slow : 1)
+        const v = T.run * (e.burn > 0 || e.shock > 0 ? this.spells.flame.slow : 1)
         return { mx: (dx / d) * v, mz: (dz / d) * v, face: heading(dx, dz) }
       }
       case 'chase':
@@ -1234,13 +1757,14 @@ export class World {
   private hurtPlayer(dmg: number, poison: number, from: { x: number; z: number }) {
     const p = this.player
     if (p.dead) return
-    let rest = dmg * (1 - p.armor)
+    let rest = dmg * DIFFICULTY[this.difficulty].damage * (1 - p.armor)
     if (p.shield > 0) {
       const taken = Math.min(p.shield, rest)
       p.shield -= taken
       rest -= taken
       if (p.shield < 1e-6) p.shield = 0
-      this.events.push({ type: p.shield > 0 ? 'shieldHit' : 'shieldBreak', x: from.x, z: from.z })
+      if (p.fieldUp) this.events.push({ type: p.shield > 0 ? 'shieldHit' : 'shieldBreak', x: from.x, z: from.z })
+      if (p.shield === 0) p.fieldUp = false
       if (rest < 1e-6) return
     }
     p.sinceHurt = 0
@@ -1320,18 +1844,20 @@ export class World {
     const list = this.enemies
     for (let i = 0; i < list.length; i++) {
       const a = list[i]
-      // Источник — просто преграда, его никто не сдвинет.
-      if (absent(a) || a.kind === 'source') continue
+      // Источник и турель — просто преграды, их никто не сдвинет.
+      if (absent(a) || a.kind === 'source' || a.kind === 'turret') continue
       const r = TUNING.enemies[a.kind].radius
       for (let j = i + 1; j < list.length; j++) {
         const b = list[j]
         if (absent(b) || b.kind === 'source') continue
+        if (b.kind === 'turret') { this.pushOut(a, b, r + TUNING.enemies.turret.radius); continue }
         this.push(a, b, r + TUNING.enemies[b.kind].radius + 0.15, boss(a.kind) ? (boss(b.kind) ? 0.5 : 0.05) : boss(b.kind) ? 0.95 : 0.5)
       }
       if (!this.player.dead) this.push(a, this.player, r + TUNING.player.radius, boss(a.kind) ? 0.3 : 0.85)
       this.collide(a, r)
       this.keepOut(a)
     }
+    for (const t of list) if (t.kind === 'turret' && !absent(t)) this.pushOut(this.player, t, TUNING.player.radius + TUNING.enemies.turret.radius)
     this.collide(this.player, TUNING.player.radius)
     this.keepOut(this.player)
   }

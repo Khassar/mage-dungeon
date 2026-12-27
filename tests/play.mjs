@@ -9,7 +9,17 @@ page.on('pageerror', (e) => errors.push(e.message))
 page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()) })
 await page.goto('http://localhost:5173/')
 await page.waitForFunction('window.game')
+// Обычная сложность.
+await page.waitForFunction(`!document.getElementById('menu').hidden`)
+await page.waitForTimeout(500)
+await page.keyboard.press('2')
+await page.waitForFunction(`document.getElementById('menu').hidden`)
 const until = (js) => page.waitForFunction(js, null, { timeout: 15000 })
+// Знакомство с первым навыком закрывается кнопкой.
+await until(`!document.getElementById('lesson').hidden`)
+await page.waitForTimeout(500)
+await page.click('#lesson-ok')
+await until(`document.getElementById('lesson').hidden`)
 const x0 = await page.evaluate('game.world.player.x')
 
 await page.keyboard.down('d')
@@ -49,7 +59,7 @@ await page.mouse.up()
 console.log('звуки: ok', JSON.stringify(heard.played))
 
 // Новые заклинания с клавиатуры: струя держит на месте, метеор падает под курсор.
-await page.evaluate('game.world.enemies.length = 0; game.world.won = true; game.world.player.mana = 100')
+await page.evaluate('game.world.enemies.length = 0; game.world.won = true; game.world.player.mana = 100; game.world.player.levels.meteor = 1')
 await page.keyboard.down('q')
 await until('game.world.player.channel && game.sfx.played.flame')
 await page.keyboard.up('q')
@@ -96,7 +106,7 @@ console.log('направления в обоих ракурсах: ok')
 
 await page.goto('http://localhost:5173/?manual')
 await page.waitForFunction('window.game')
-for (const level of ['dungeon', 'jungle', 'ship', 'hell']) console.log(`стоимость, ${level}:`, await page.evaluate((level) => {
+for (const level of ['dungeon', 'jungle', 'ship', 'hell', 'city']) console.log(`стоимость, ${level}:`, await page.evaluate((level) => {
   window.game.start(level)
   const G = window.game, w = G.world, g = w.level.grid
   w.enemies.forEach((e) => { e.state = 'chase' })

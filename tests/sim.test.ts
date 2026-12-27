@@ -4,15 +4,18 @@ import { CELL, Grid } from '../src/sim/grid.ts'
 import { buildArena } from './arena.ts'
 import { reachable } from '../src/sim/crowd.ts'
 import { buildHell } from '../src/sim/hell.ts'
+import { buildCity } from '../src/sim/city.ts'
 import { buildShip } from '../src/sim/ship.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
 import { BOSSES, buildDungeon, type Level } from '../src/sim/level.ts'
 import { MAX_LEVEL, SPELL_IDS, spellAt } from '../src/sim/spells.ts'
-import { TUNING, World, type Carry, type Input, NEW_HERO } from '../src/sim/world.ts'
+import { DIFFICULTY, TUNING, globeSize, World, type Carry, type Input, NEW_HERO } from '../src/sim/world.ts'
 
 const DT = 1 / 60
 /** Мир на учебной карте. */
-const arena = (seed: number, carry?: Carry) => new World(seed, buildArena(), carry)
+/** Герой, нашедший все навыки. */
+const SKILLED: Carry = { ...NEW_HERO, levels: { fireball: 1, flame: 1, meteor: 1, lightning: 1, shield: 1, teleport: 1, hydra: 1, globe: 1 } }
+const arena = (seed: number, carry: Carry = SKILLED) => new World(seed, buildArena(), carry)
 const still = (w: World): Input => ({ moveX: 0, moveZ: 0, aimX: w.player.x, aimZ: w.player.z - 5, fire: false, flame: false, meteor: false, lightning: false, shield: false, teleport: false })
 const place = (b: { x: number; z: number }, x: number, z: number) => { b.x = x; b.z = z }
 
@@ -331,16 +334,16 @@ test('яд змеи отнимает здоровье, но щит от укус
   assert.equal(bite(true), 100)
 })
 
-test('зачистка: награда, броня 10%, портал перед героем и переход с сохранением вещей', () => {
+test('зачистка: награда, портал перед героем и переход с сохранением вещей', () => {
   const { w, e } = duel('skeleton', 4)
-  assert.equal(w.player.armor, 0)
+  assert.equal(w.player.items.length, 0)
   w.player.orbs.fire = 3
   w.player.orbs.mana = 2
   w.player.levels.meteor = 4
   e.hp = 1
   const seen = run(w, 3, () => ({ fire: true, aimX: e.x, aimZ: e.z }))
   assert.ok(seen.includes('win') && seen.includes('reward') && seen.includes('portalOpen'), seen.join())
-  assert.equal(w.player.armor, 0.1)
+  assert.deepEqual(w.player.items.map((i) => i.id), ['demon_heart'])
   const gate = w.portal!
   const d = Math.hypot(gate.x - w.player.x, gate.z - w.player.z)
   assert.ok(d > 2 && d < 6 && w.level.grid.lineOfSight(w.player.x, w.player.z, gate.x, gate.z))
@@ -349,13 +352,12 @@ test('зачистка: награда, броня 10%, портал перед 
 
   const j = new World(1, w.level.next!, w.carry)
   assert.equal(j.level.id, 'jungle')
-  assert.deepEqual([j.player.orbs, j.player.levels.meteor, j.player.mana, j.player.armor, j.player.items[0].id], [{ fire: 3, mana: 2, regen: 0, life: 0 }, 4, 110, 0.1, 'bone_armor'])
+  assert.deepEqual([j.player.orbs, j.player.levels.meteor, j.player.mana, j.player.items[0].id], [{ fire: 3, mana: 2, regen: 0, life: 0 }, 4, 110, 'demon_heart'])
   assert.deepEqual(new Set(j.enemies.map((q) => q.kind)), new Set(['reptile', 'snake', 'gorgon']))
   const g = j.enemies.find((q) => q.kind === 'reptile')!
   j.enemies = [g]
   place(g, j.player.x, j.player.z - 2)
   while (j.player.hp === 100 && j.time < 5) j.step(DT, still(j))
-  assert.ok(Math.abs(j.player.hp - (100 - TUNING.enemies.reptile.damage * 0.9)) < 1e-6, `броня должна снизить урон: ${j.player.hp}`)
 })
 
 test('в джунглях враги находят дорогу к игроку с любой поляны', () => {
@@ -412,7 +414,6 @@ test('повторная зачистка уровня не даёт втору�
   const again = arena(1, first.carry)
   again.enemies.length = 0
   again.step(DT, still(again))
-  assert.equal(again.player.armor, 0.1)
   assert.equal(again.player.items.length, 1)
   assert.ok(again.events.some((e) => e.type === 'reward' && !e.fresh))
 })
@@ -480,7 +481,7 @@ test('сферы маны поднимают предел и скорость в
 })
 
 test('каждый уровень делает заклинание сильнее и дороже', () => {
-  const gain = { fireball: 'damage', flame: 'dps', meteor: 'radius', lightning: 'damage', shield: 'capacity', teleport: 'wave' }
+  const gain = { fireball: 'damage', flame: 'dps', meteor: 'radius', lightning: 'damage', shield: 'capacity', teleport: 'wave', hydra: 'damage', globe: 'power' }
   for (const id of SPELL_IDS) {
     for (let l = 2; l <= MAX_LEVEL; l++) {
       const a = spellAt(id, l - 1) as Record<string, number>, b = spellAt(id, l) as Record<string, number>
@@ -495,7 +496,7 @@ test('каждый уровень делает заклинание сильне
 function shrine() {
   const l = buildArena()
   l.obelisks.push({ x: 14, z: 62 })
-  const w = new World(1, l)
+  const w = new World(1, l, SKILLED)
   w.enemies.length = 1
   place(w.enemies[0], 62, 28)
   w.enemies[0].state = 'recover'; w.enemies[0].timer = 9999
@@ -540,7 +541,7 @@ test('телепорт со второго уровня бьёт волной в
 })
 
 test('до обелисков можно дойти, и по два стоит на каждом уровне', () => {
-  for (const l of [buildDungeon(), buildJungle(), buildShip(), buildHell()]) {
+  for (const l of [buildDungeon(), buildJungle(), buildShip(), buildHell(), buildCity()]) {
     assert.equal(l.obelisks.length, l.id === 'hell' ? 0 : 2)
     const { w } = l.grid, cell = (x: number, z: number) => Math.floor(z / CELL) * w + Math.floor(x / CELL)
     const seen = new Set([cell(l.spawn.x, l.spawn.z)])
@@ -551,7 +552,7 @@ test('до обелисков можно дойти, и по два стоит �
 })
 
 test('стычка с одной стаей не поднимает полкарты', () => {
-  for (const id of ['dungeon', 'jungle', 'ship', 'hell'] as const) {
+  for (const id of ['dungeon', 'jungle', 'ship', 'hell', 'city'] as const) {
     const w = new World(1, id), awake = new Set<number>(), { grid } = w.level
     // Засады проверяются отдельно: здесь важно, как далеко расходится тревога.
     w.level.ambushes = []
@@ -562,7 +563,8 @@ test('стычка с одной стаей не поднимает полкар
     const a = Array.from({ length: 24 }, (_, i) => i * 0.26).find((q) => grid.lineOfSight(e.x + Math.sin(q) * 14, e.z + Math.cos(q) * 14, e.x, e.z))!
     place(w.player, e.x + Math.sin(a) * 14, e.z + Math.cos(a) * 14)
     for (let i = 0; i < 180; i++) { w.player.hp = 100; w.step(DT, { ...still(w), fire: true, aimX: e.x, aimZ: e.z }); note() }
-    assert.ok(awake.size > 3 && awake.size < 110, `${id}: проснулись ${awake.size}`)
+    // В городе врагов вдвое больше, и рядом могут распахнуться двери.
+    assert.ok(awake.size > 3 && awake.size < (id === 'city' ? 160 : 110), `${id}: проснулись ${awake.size}`)
   }
 })
 
@@ -705,7 +707,7 @@ test('цитадель: четыре источника в пустых квад
 })
 
 /** Цитадель без врагов: остаются только источники. */
-function springs(carry?: Carry) {
+function springs(carry: Carry = SKILLED) {
   const l = buildHell()
   l.enemies = []
   const w = new World(3, l, carry), s = w.sources[0], { room } = l.springs[0]
@@ -760,7 +762,7 @@ test('разрушенный источник больше никого не р�
 
 test('источник можно разрушить обычными заклинаниями, а метеор его только ранит', () => {
   // Герой, собравший на трёх уровнях большую часть сфер.
-  const { w, s } = springs({ ...NEW_HERO, orbs: { fire: 20, mana: 20, regen: 20, life: 0 }, levels: { ...NEW_HERO.levels, fireball: 3, lightning: 3 } })
+  const { w, s } = springs({ ...NEW_HERO, orbs: { fire: 20, mana: 20, regen: 20, life: 0 }, levels: { ...SKILLED.levels, fireball: 3, lightning: 3 } })
   place(w.player, s.x, s.z + 9)
   w.step(DT, { ...still(w), meteor: true, aimX: s.x, aimZ: s.z })
   run(w, 2.5, () => ({}))
@@ -806,7 +808,7 @@ test('бес бросает огонь издалека, а вблизи дер�
 })
 
 test('портал посреди карты есть на каждом уровне, до него можно дойти, и он сразу уводит дальше', () => {
-  for (const [l, to] of [[buildDungeon(), 'jungle'], [buildJungle(), 'ship'], [buildShip(), 'hell'], [buildHell(), 'dungeon']] as const) {
+  for (const [l, to] of [[buildDungeon(), 'jungle'], [buildJungle(), 'ship'], [buildShip(), 'hell'], [buildHell(), 'city']] as const) {
     const g = l.gate!, open = reachable(l.grid, l.blocked, l.spawn)
     assert.ok(open[Math.floor(g.z / CELL) * l.grid.w + Math.floor(g.x / CELL)], `${l.name}: не дойти`)
     assert.ok(Math.abs(g.x / l.grid.worldW - 0.5) < 0.15 && Math.abs(g.z / l.grid.worldH - 0.5) < 0.15, `${l.name}: портал не в центре`)
@@ -918,20 +920,402 @@ test('молния первого уровня поражает шестерых
   assert.equal(spellAt('lightning', 1).targets, 6)
 })
 
-test('сфера здоровья: +5 к пределу навсегда, и на следующем уровне тоже', () => {
+test('сфера здоровья: +10 к пределу навсегда, и на следующем уровне тоже', () => {
   const w = arena(1)
   w.enemies.length = 1
   Object.assign(w.enemies[0], { state: 'recover', timer: 999 })
   w.orbs.push({ id: 7000, kind: 'life', x: w.player.x + 0.5, z: w.player.z, t: 1 })
   run(w, 0.2, () => ({}))
-  assert.deepEqual([w.maxHp, w.player.hp], [105, 105])
+  assert.deepEqual([w.maxHp, w.player.hp], [110, 110])
   w.player.hp = 50
   run(w, 12, () => ({}))
-  assert.equal(w.player.hp, 105)
+  assert.equal(w.player.hp, 110)
   const next = new World(1, 'jungle', w.carry)
-  assert.deepEqual([next.maxHp, next.player.hp], [105, 105])
+  assert.deepEqual([next.maxHp, next.player.hp], [110, 110])
 })
 
 test('силовое поле растёт всё быстрее: +40, +60, +80, +100', () => {
   assert.deepEqual([1, 2, 3, 4, 5].map((l) => spellAt('shield', l).capacity), [80, 120, 180, 260, 360])
+})
+
+test('навыки: закрыты с начала, лежат у входа на своих уровнях и открываются подбором', () => {
+  const w = new World(1, 'dungeon'), p = w.player
+  assert.deepEqual([p.levels.flame, p.levels.meteor, p.levels.lightning], [0, 0, 0])
+  assert.deepEqual(w.skills.map((k) => k.spell), ['flame'])
+  // Чужой навык не срабатывает, маны не тратит и говорит, почему.
+  const mana = p.mana
+  w.step(DT, { ...still(w), meteor: true, lightning: true, flame: true })
+  assert.ok(w.events.some((e) => e.type === 'locked'))
+  assert.equal(w.meteors.length, 0)
+  assert.equal(p.channel, false)
+  assert.ok(p.mana >= mana)
+  // Закрытая клавиша не мешает стрелять.
+  w.step(DT, { ...still(w), meteor: true, fire: true })
+  assert.equal(w.fireballs.length, 1)
+  // Первый навык сам подлетает к стоящему герою.
+  assert.ok(run(w, 4, () => ({})).includes('skill'))
+  assert.equal(p.levels.flame, 1)
+  assert.equal(w.skills.length, 0)
+  run(w, 0.2, () => ({ flame: true }))
+  assert.equal(p.channel, true)
+
+  for (const [id, spell] of [['jungle', 'meteor'], ['ship', 'lightning']] as const) {
+    const v = new World(1, id, { ...SKILLED, levels: { ...SKILLED.levels, [spell]: 0 } }), k = v.skills[0], q = v.player
+    assert.deepEqual(v.skills.map((o) => o.spell), [spell])
+    const d = Math.hypot(k.x - q.x, k.z - q.z)
+    assert.ok(d > TUNING.skill.magnet && d < 8 && v.level.grid.lineOfSight(q.x, q.z, k.x, k.z), `${id}: ${d}`)
+    run(v, 1.5, () => ({}))
+    assert.equal(q.levels[spell], 0, 'нужно подойти')
+    for (let t = 0; t < 4 && !q.levels[spell]; t += DT) v.step(DT, { ...still(v), moveX: k.x - q.x, moveZ: k.z - q.z })
+    assert.equal(q.levels[spell], 1, id)
+  }
+})
+
+test('пропущенные навыки ждут у входа на следующих уровнях, а найденные больше не лежат', () => {
+  for (const [id, n] of [['dungeon', 1], ['jungle', 2], ['ship', 3], ['hell', 3], ['city', 4]] as const) {
+    const w = new World(1, id)
+    assert.equal(w.skills.length, n, id)
+    for (const a of w.skills) for (const b of w.skills) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3.9, `${id}: навыки слиплись`)
+    assert.equal(new World(1, id, SKILLED).skills.length, 0)
+  }
+})
+
+test('неоткрытый навык нельзя улучшить у обелиска; урон молнии и метеора', () => {
+  const w = shrine()
+  w.player.levels.meteor = 0
+  assert.equal(w.upgrade(0, 'meteor'), false)
+  assert.equal(w.obelisks[0].used, false)
+  assert.deepEqual(spellAt('meteor', 0), spellAt('meteor', 1))
+  assert.deepEqual([1, 5].map((l) => spellAt('lightning', l).damage), [156, 288])
+  assert.equal(TUNING.meteorHeavy, 456)
+})
+
+// ——— Неоновая улица ———
+/** Улица с одними только нужными врагами. */
+const street = (keep: (e: World['enemies'][number]) => boolean = () => false) => {
+  const w = new World(1, 'city', SKILLED)
+  w.enemies = w.enemies.filter((e) => e.kind === 'tank' || keep(e))
+  return w
+}
+const live = (w: World, seconds: number, each?: (t: number) => void) => { const seen: World['events'] = []; for (let i = 0; i < seconds * 60; i++) { each?.(i * DT); w.step(DT, still(w)); seen.push(...w.events); w.events.length = 0 } return seen }
+
+test('город: ворота закрыты, пока герой не подойдёт вплотную, и только тогда на площадь можно пройти', () => {
+  const w = street(), g = w.level.barriers![0], { grid } = w.level, x = g.x * CELL, z = (g.z + g.h / 2) * CELL
+  const way = () => reachable(grid, w.blocked, w.player)[Math.floor(z / CELL) * grid.w + g.x + 6]
+  place(w.player, x - 6, z)
+  live(w, 1)
+  assert.ok(grid.isSolid(g.x, g.z + 2) && !way() && w.gates.length === 2)
+  place(w.player, x - 2.5, z)
+  const seen = live(w, TUNING.barrier.slide + 0.1)
+  assert.ok(seen.some((e) => e.type === 'gateOpen'))
+  assert.ok(!grid.isSolid(g.x, g.z + 2) && way() && w.gates.length === 1)
+  assert.ok(grid.lineOfSight(x - 2.5, z, x + 8, z))
+  assert.equal(w.enemies[0].state, 'dormant')
+  // Новая игра — ворота снова закрыты.
+  assert.ok(new World(2, 'city').level.grid.isSolid(g.x, g.z + 2))
+})
+
+test('город: дверь один раз выпускает двадцать солдат и двух сержантов, когда герой рядом', () => {
+  const w = street(), d = w.level.doors![0]
+  w.player.armor = 1
+  place(w.player, d.x, d.z + TUNING.door.range + 3)
+  live(w, 0.5)
+  assert.ok(!w.doors[0].open)
+  place(w.player, d.x, d.z + 8)
+  const seen = live(w, 6)
+  const born = seen.filter((e) => e.type === 'spawn').length, kinds = w.enemies.filter((e) => e.kind !== 'tank').map((e) => e.kind)
+  assert.equal(seen.filter((e) => e.type === 'doorOpen').length, 1)
+  assert.equal(born, 22)
+  assert.equal(kinds.filter((k) => k === 'trooper').length, 20)
+  assert.equal(kinds.filter((k) => k === 'sergeant').length, 2)
+  assert.ok(w.enemies.every((e) => !w.level.grid.isSolid(Math.floor(e.x / CELL), Math.floor(e.z / CELL))))
+})
+
+test('город: солдат стреляет по три, сержант по пять и прикрыт полем', () => {
+  for (const [kind, shots] of [['trooper', 3], ['sergeant', 5]] as const) {
+    const w = street((e) => e.kind === kind), e = w.enemies.find((q) => q.kind === kind)!
+    w.enemies = [e]
+    place(w.player, 30, 76); place(e, 30, 68); e.state = 'chase'
+    w.player.armor = 1
+    const at: number[] = []
+    live(w, 3.4, (t) => { if (w.spits.some((s) => s.life > TUNING.bullet.life - DT * 1.5)) at.push(t) })
+    const first = at.filter((t) => t < at[0] + 0.9)
+    assert.equal(first.length, shots, `${kind}: ${at}`)
+    if (kind !== 'sergeant') { assert.equal(e.shield, 0); continue }
+    const { hp } = e
+    w.hurtEnemy(e, 100, 0, 0)
+    assert.ok(e.hp === hp && e.shield === TUNING.fields.sergeant.shield - 100)
+    w.hurtEnemy(e, 9999, 0, 0)
+    assert.equal(w.orbs.length, 2)
+  }
+})
+
+test('город: турель сидит в люке, поднимается, стреляет и роняет два бонуса', () => {
+  const w = street((e) => e.kind === 'turret'), e = w.enemies.find((q) => q.kind === 'turret')!
+  w.enemies = w.enemies.filter((q) => q === e || q.kind === 'tank')
+  w.player.armor = 1
+  place(w.player, e.x + 25, e.z)
+  live(w, 0.5)
+  assert.equal(e.state, 'hidden')
+  // Пока она под землёй, её не задеть.
+  w.meteors.length = 0
+  place(w.player, e.x + 9, e.z)
+  const alive = w.alive, seen = live(w, 3)
+  assert.ok(seen.some((q) => q.type === 'turretRise') && seen.some((q) => q.type === 'spit'))
+  w.hurtEnemy(e, 9999, 0, 0)
+  assert.equal(w.orbs.length, 2)
+  assert.equal(w.alive, alive, 'турели не входят в счёт врагов')
+})
+
+/** Герой на площади против босса; dodge — что он делает, когда лазер готов. */
+function showdown(dodge: (w: World, side: number) => void) {
+  const w = street(), t = w.enemies[0], p = w.player
+  w.level.doors = []; w.doors = []
+  place(p, t.x + 11, t.z); p.hp = 1000
+  let hits = 0
+  for (let i = 0; i < 60 * 12 && t.state !== 'aim'; i++) { w.step(DT, still(w)); w.events.length = 0 }
+  assert.equal(t.state, 'aim')
+  for (let i = 0; i < 60 * 4 && t.state !== 'recover'; i++) {
+    if (t.state === 'aim' && t.timer < DT * 1.5) dodge(w, i % 2 ? 1 : -1)
+    w.step(DT, still(w))
+    hits += w.events.filter((e) => e.type === 'playerHit').length
+    w.events.length = 0
+  }
+  return hits
+}
+
+test('город: снаряды робота попадают в того, кто стоит, а телепорт уводит из-под них', () => {
+  assert.equal(showdown(() => {}), TUNING.tank.shells)
+  assert.equal(showdown((w) => {
+    const p = w.player, t = w.enemies[0], a = Math.atan2(p.x - t.x, p.z - t.z) + Math.PI / 2, R = w.spells.teleport.range
+    w.castTeleport({ ...still(w), aimX: p.x + Math.sin(a) * R, aimZ: p.z + Math.cos(a) * R })
+  }), 0)
+})
+
+test('город: подкрепления выбегают, пока жив робот; с его гибелью они прекращаются и открывается портал', () => {
+  const w = street(), t = w.enemies[0]
+  w.player.armor = 1
+  place(w.player, t.x + 14, t.z + 6)
+  live(w, 30)
+  const troopers = () => w.enemies.filter((e) => (e.kind === 'trooper' || e.kind === 'sergeant') && e.state !== 'dead'), chiefs = () => troopers().filter((e) => e.kind === 'sergeant')
+  assert.ok(chiefs().length >= 2 && chiefs().length * TUNING.barracks.squad <= TUNING.barracks.brood * TUNING.barracks.sergeants, `сержантов ${chiefs().length}`)
+  // Подкрепления бонусов не оставляют.
+  for (let i = 0; i < 2; i++) w.hurtEnemy(chiefs()[0], 9999, 0, 0)
+  assert.ok(w.enemies.some((e) => e.kind === 'sergeant' && e.state === 'dead') && w.orbs.length === 0)
+  assert.ok(troopers().length >= TUNING.barracks.squad * 2 && troopers().length <= TUNING.barracks.brood, `${troopers().length}`)
+  assert.equal(w.gate, null)
+  w.hurtEnemy(t, 99999, 0, 0)
+  assert.equal(w.orbs.filter((o) => o.kind === 'life').length, 1)
+  assert.equal(w.orbs.length, 1 + TUNING.bossOrbs)
+  assert.ok(w.gate)
+  const left = troopers().length
+  live(w, 9)
+  assert.equal(troopers().length, left)
+  assert.ok(!w.won)
+  for (const e of troopers()) w.hurtEnemy(e, 9999, 0, 0)
+  live(w, 0.1)
+  assert.ok(w.won && w.player.items.length === 0)
+})
+
+test('бонусы прошлых уровней: выдаются целиком, случайно и только один раз', () => {
+  assert.equal(new World(1).catchUp(), null)
+  const sum = (w: World) => SPELL_IDS.reduce((n, s) => n + Math.max(0, w.player.levels[s] - 1), 0), small = (w: World) => w.player.orbs.fire + w.player.orbs.mana + w.player.orbs.regen
+  const w = new World(1, 'city'), got = w.catchUp()!
+  // По два обелиска на трёх уровнях и четыре источника; боссы: горгона, пять ксеноморфов, восемь пауканов.
+  assert.deepEqual([got.upgrades, sum(w), got.life, w.player.orbs.life, small(w)], [10, 10, 14, 14, got.orbs])
+  assert.ok(got.orbs > 100, `сфер ${got.orbs}`)
+  assert.deepEqual([w.player.items.length, w.skills.length, w.player.hp, w.player.mana], [3, 1, w.maxHp, w.maxMana])
+  assert.equal(w.player.levels.hydra > 0, true)
+  assert.equal(w.maxHp, 100 + 14 * 10)
+  // Шаровая молния лежит в самом городе, её подбирают сами.
+  assert.deepEqual([w.player.levels.globe, w.skills[0].spell], [0, 'globe'])
+  assert.ok(SPELL_IDS.every((s) => (s === 'globe' || w.player.levels[s] >= 1) && w.player.levels[s] <= MAX_LEVEL))
+  assert.equal(w.catchUp(), null)
+  assert.equal(new World(2, 'city', w.carry).catchUp(), null)
+  // Каждый раз по-разному.
+  const all = new Set([1, 2, 3, 4, 5, 6].map((seed) => { const q = new World(seed, 'city'); q.catchUp(); return JSON.stringify(q.player.levels) }))
+  assert.ok(all.size > 3)
+  // В джунглях за спиной только подземелье.
+  const j = new World(1, 'jungle'), first = j.catchUp()!
+  assert.deepEqual([first.upgrades, first.life, j.player.items.map((i) => i.id), j.player.levels.meteor, j.skills.length], [2, 0, ['demon_heart'], 0, 1])
+  assert.equal(j.player.levels.hydra, 0)
+})
+
+test('особые подарки дают только за полную зачистку, и они работают', () => {
+  const calm = (w: World, t: number, over: Partial<Input> = {}) => { for (let i = 0; i < Math.round(t / DT); i++) { w.events.length = 0; w.step(DT, { ...still(w), ...over }) } }
+  const cleared = (id: 'dungeon' | 'jungle' | 'ship' | 'hell') => {
+    const w = new World(1, id)
+    // Пока жив хоть один враг, подарка нет.
+    for (const e of w.enemies.slice(1)) e.state = 'dead'
+    Object.assign(w.enemies[0], { x: w.level.spawn.x, z: w.level.spawn.z, state: 'hidden' })
+    calm(w, 0.1)
+    assert.deepEqual([w.won, w.player.items.length, w.player.levels.hydra], [false, 0, 0], id)
+    w.enemies[0].state = 'dead'
+    w.step(DT, still(w))
+    assert.ok(w.won, id)
+    return w
+  }
+  // Сердце демона: 3 в секунду даже сразу после раны.
+  const heart = cleared('dungeon'), q = heart.player
+  assert.deepEqual(q.items.map((i) => i.id), ['demon_heart'])
+  heart.portal = heart.gate = null
+  q.hp = 50; q.sinceHurt = 0
+  calm(heart, 2)
+  assert.ok(Math.abs(q.hp - 56) < 0.1, `${q.hp}`)
+  assert.equal(q.shield, 0)
+  // Плащ: поле растёт с нуля на 5 в секунду и останавливается на полной прочности.
+  const cloak = cleared('jungle'), c = cloak.player
+  assert.deepEqual(c.items.map((i) => i.id), ['mage_mantle'])
+  cloak.portal = cloak.gate = null
+  c.shield = 0
+  calm(cloak, 4)
+  assert.ok(Math.abs(c.shield - 20) < 0.1, `${c.shield}`)
+  calm(cloak, 14)
+  assert.equal(c.shield, cloak.spells.shield.capacity)
+  // Крохи поля лопаются молча, настоящее поле — со звоном.
+  const broke = (shield: number) => { c.shield = shield; c.fieldUp = false; c.hp = 100; cloak.step(DT, still(cloak)); cloak.events.length = 0; cloak['hurtPlayer'](shield + 20, 0, { x: 0, z: 0 }); return cloak.events.some((e) => e.type === 'shieldBreak') }
+  assert.deepEqual([broke(4), broke(40)], [false, true])
+  // Корабль учит призывать гидру.
+  const ship = cleared('ship')
+  assert.deepEqual([ship.player.items.map((i) => i.id), ship.player.levels.hydra], [[], 1])
+  assert.ok(ship.events.some((e) => e.type === 'skill' && e.spell === 'hydra') && ship.events.some((e) => e.type === 'reward' && e.teaches === 'hydra'))
+  // Сапоги: +20% к скорости.
+  const boots = cleared('hell')
+  assert.deepEqual(boots.player.items.map((i) => i.id), ['swift_boots'])
+  const pace = (carry: Carry) => { const w = arena(1, carry); w.enemies.length = 0; w.won = true; place(w.player, 14, 66); calm(w, 0.8, { moveZ: -1 }); return Math.hypot(w.player.vx, w.player.vz) }
+  assert.ok(Math.abs(pace(boots.carry) / pace(NEW_HERO) - 1.2) < 0.001, `${pace(boots.carry)} и ${pace(NEW_HERO)}`)
+})
+
+test('огненная гидра: стоит 40 секунд, стреляет раз в секунду по ближайшему, растёт с уровнем', () => {
+  const setup = (level: number, foes = 1) => {
+    const w = arena(1, { ...SKILLED, levels: { ...SKILLED.levels, hydra: level } }), list = w.enemies.filter((e) => e.kind === 'skeleton').slice(0, foes)
+    w.enemies = list
+    place(w.player, 14, 66)
+    for (const [i, e] of list.entries()) { place(e, 22 - i * 3, 58); e.hp = 1e6 }
+    return w
+  }
+  const shots = (w: World, t: number, over: Partial<Input> = {}) => {
+    let n = 0
+    for (let i = 0; i < Math.round(t / DT); i++) {
+      w.events.length = 0
+      for (const e of w.enemies) Object.assign(e, { state: 'recover', timer: 9, vx: 0, vz: 0 })
+      w.step(DT, { ...still(w), ...(i ? {} : over) })
+      n += w.events.filter((e) => e.type === 'hydraShot').length
+    }
+    return n
+  }
+  const call = { hydra: true, aimX: 17, aimZ: 63 }
+  // Без навыка ничего не происходит.
+  const none = setup(0)
+  shots(none, 0.1, call)
+  assert.deepEqual([none.hydras.length, none.player.mana], [0, 100])
+  const w = setup(1)
+  shots(w, 0.05, call)
+  assert.equal(w.hydras.length, 1)
+  assert.ok(Math.hypot(w.hydras[0].x - 17, w.hydras[0].z - 63) < 0.05 && w.player.mana < 100 - w.spells.hydra.cost + 1)
+  assert.equal(shots(w, 39.8), 40)
+  const lost = 1e6 - w.enemies[0].hp
+  assert.ok(Math.abs(lost - 40 * 30) < 1, `урон ${lost}`)
+  shots(w, 0.3)
+  assert.equal(w.hydras.length, 0)
+  // Бьёт ближайшего; дальнему достаётся не больше, чем брызги.
+  const two = setup(1, 2)
+  shots(two, 6, call)
+  assert.ok(two.enemies[1].hp < two.enemies[0].hp, 'ближний получает больше')
+  // Чем выше уровень, тем дороже, больнее и чаще.
+  const top = setup(5)
+  assert.deepEqual([top.spells.hydra.cost, top.spells.hydra.damage, top.spells.hydra.every], [72, 70, 0.5])
+  assert.equal(shots(top, 39.9, call), 79)
+  // Не больше трёх: четвёртая сменяет самую старую.
+  const many = setup(1)
+  for (let i = 0; i < 4; i++) { many.player.mana = 100; shots(many, 1.1, call) }
+  assert.equal(many.hydras.length, TUNING.hydras.max)
+  // В стену и в мебель гидру не поставить.
+  let seed = 7
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  for (const id of ['dungeon', 'city'] as const) {
+    const v = new World(1, id, SKILLED), { grid, colliders } = v.level
+    v.enemies.length = 0; v.won = true
+    for (let i = 0; i < 400; i++) {
+      v.player.mana = 100; v.player.hydraCd = 0
+      v.step(DT, { ...still(v), hydra: true, aimX: rnd() * grid.worldW, aimZ: rnd() * grid.worldH })
+      const h = v.hydras.at(-1)!
+      assert.ok(!grid.isSolid(Math.floor(h.x / CELL), Math.floor(h.z / CELL)) && grid.lineOfSight(v.player.x, v.player.z, h.x, h.z), `${id}: ${h.x},${h.z}`)
+      if (Math.hypot(h.x - v.player.x, h.z - v.player.z) > 0.01) assert.ok(colliders.every((c) => Math.hypot(c.x - h.x, c.z - h.z) > c.r + 0.7), `${id}: гидра в мебели`)
+    }
+  }
+})
+
+test('шаровая молния: летит по прямой, бьёт всех рядом и тает от нанесённого урона', () => {
+  const setup = (level: number, spots: [number, number][], hp = 1e6) => {
+    const w = arena(1, { ...SKILLED, levels: { ...SKILLED.levels, globe: level } })
+    const one = w.enemies.find((e) => e.kind === 'skeleton')!
+    w.enemies = spots.map((_, i) => ({ ...one, id: 9000 + i, path: [] }))
+    place(w.player, 14, 66)
+    w.enemies.forEach((e, i) => { place(e, ...spots[i]); e.hp = hp })
+    return w
+  }
+  const fly = (w: World, t: number, first: Partial<Input> = {}) => {
+    const seen: string[] = []
+    for (let i = 0; i < Math.round(t / DT); i++) {
+      w.events.length = 0
+      for (const e of w.enemies) if (e.state !== 'dead') Object.assign(e, { state: 'recover', timer: 9, vx: 0, vz: 0 })
+      w.step(DT, { ...still(w), ...(i ? {} : first) })
+      seen.push(...w.events.map((e) => e.type))
+    }
+    return seen
+  }
+  const cast = { globe: true, aimX: 14, aimZ: 40 }
+  const none = setup(0, [[14, 62]])
+  assert.ok(fly(none, 0.1, cast).includes('locked') && none.globes.length === 0 && none.player.mana === 100)
+  // Без врагов летит ровно, не тает и медленнее героя.
+  const free = setup(1, [])
+  free.won = true
+  fly(free, 1, cast)
+  const [g] = free.globes, G = free.spells.globe
+  assert.ok(Math.abs(g.x - 14) < 1e-6 && Math.abs(66 - g.z - G.speed) < 0.2 && G.speed < TUNING.player.speed, `${g.x},${g.z}`)
+  assert.deepEqual([g.left, globeSize(g)], [G.power, 1])
+  assert.ok(free.player.mana < 100 - G.cost + 11)
+  assert.ok(fly(free, G.life).includes('globeEnd') && free.globes.length === 0)
+  // Бьёт сразу нескольких; сколько урона нанёс, столько и потерял.
+  const w = setup(1, [[12, 61], [16, 60], [14, 58]])
+  fly(w, 0.7, cast)
+  const dealt = () => w.enemies.reduce((n, e) => n + 1e6 - e.hp, 0), size = globeSize(w.globes[0])
+  assert.ok(w.enemies.every((e) => e.hp < 1e6), 'достаётся всем рядом')
+  assert.ok(Math.abs(w.globes[0].full - w.globes[0].left - dealt()) < 0.01 && size < 1)
+  fly(w, 0.4)
+  assert.ok(!w.globes.length || globeSize(w.globes[0]) < size)
+  fly(w, 3)
+  assert.ok(dealt() <= G.power + 0.01, `урона ${dealt()}`)
+  // Весь запас уходит и шар исчезает, если врагов хватает.
+  const crowd = setup(1, Array.from({ length: 12 }, (_, i) => [13 + (i % 2) * 2, 62 - Math.floor(i / 2) * 2]))
+  fly(crowd, 3, cast)
+  assert.equal(crowd.globes.length, 0)
+  assert.ok(Math.abs(crowd.enemies.reduce((n, e) => n + 1e6 - e.hp, 0) - G.power) < 0.01)
+  // Слабых убивает, и лишний урон на них не тратится.
+  const weak = setup(1, [[13, 61], [15, 61]], 20)
+  fly(weak, 0.8, cast)
+  assert.ok(weak.enemies.every((e) => e.state === 'dead'))
+  assert.ok(Math.abs(weak.globes[0].full - weak.globes[0].left - 40) < 0.01)
+  // Лежит в начале пятого уровня, и только там.
+  assert.deepEqual((['dungeon', 'jungle', 'ship', 'hell', 'city'] as const).map((id) => new World(1, id).skills.some((k) => k.spell === 'globe')), [false, false, false, false, true])
+})
+
+test('каждый следующий уровень шаровой молнии даёт больше предыдущего', () => {
+  const at = [1, 2, 3, 4, 5].map((l) => spellAt('globe', l))
+  for (const k of ['power', 'dps', 'radius'] as const) for (let i = 2; i < 5; i++) assert.ok(at[i][k] - at[i - 1][k] > at[i - 1][k] - at[i - 2][k] + 1e-6, `${k} ${i}`)
+})
+
+test('сложность меняет здоровье врагов и урон по герою', () => {
+  for (const [d, k] of [['easy', 0.65], ['normal', 1], ['hard', 1.25]] as const) {
+    assert.deepEqual([DIFFICULTY[d].hp, DIFFICULTY[d].damage], [k, k])
+    for (const id of ['dungeon', 'hell', 'city'] as const) for (const e of new World(1, id, SKILLED, d).enemies) assert.equal(e.hp, TUNING.enemies[e.kind].hp * k)
+    const w = new World(1, buildArena(), SKILLED, d)
+    w.enemies.length = 0; w.won = true
+    w['hurtPlayer'](20, 0, { x: 0, z: 0 })
+    assert.equal(w.player.hp, 100 - 20 * k)
+    w.player.poison = 1
+    w.step(DT, still(w))
+    assert.ok(Math.abs(w.player.hp - (100 - 20 * k - TUNING.poisonDps * k * DT)) < 1e-6)
+  }
 })

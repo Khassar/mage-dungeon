@@ -1,6 +1,6 @@
 import { crowd, post, reachable, rng } from './crowd.ts'
 import { CELL, Grid } from './grid.ts'
-import { CRYSTAL_RADIUS, OBELISK_RADIUS, blockCells, rewards, type Collider, type Lamp, type Level, type Prop, type Room } from './level.ts'
+import { CRYSTAL_RADIUS, OBELISK_RADIUS, blockCells, type Collider, type Lamp, type Level, type Prop, type Room } from './level.ts'
 
 /** Отсеки стоят в узлах сетки; часть узлов — просто развилки коридоров. */
 const COLS = 5, ROWS = 4, STEP_X = 17, STEP_Z = 15
@@ -151,7 +151,7 @@ export function buildShip(): Level {
   for (const k of [-1, 1]) post(grid, open, enemies, { x: gate.x + k * 5, z: gate.z - k * 5 }, 'brute')
 
   return {
-    id: 'ship', name: 'Космический корабль', cleared: 'Корабль зачищен', next: 'hell', reward: rewards.xeno_carapace,
+    id: 'ship', name: 'Космический корабль', cleared: 'Корабль зачищен', next: 'hell', teaches: 'hydra',
     grid, rooms, props, torches: [], lamps, vents, springs: [], pools: [], ambushes: [], puddles: [], gate, crystals, obelisks, colliders, blocked, spawn, enemies, chests: [],
   }
 }

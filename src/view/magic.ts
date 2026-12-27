@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import type { Reward } from '../sim/level.ts'
+import type { FOUND, Learned } from '../sim/spells.ts'
 import { withVision } from './materials.ts'
 import { sculpt, tinted, type Part } from './shapes.ts'
 
@@ -67,6 +68,51 @@ export function makeObelisk() {
       heart.scale.set(k, k * 1.5, k)
       heart.position.y = 4.25 + Math.sin(time * 1.7) * 0.12
       heart.rotation.y = time * 1.2
+    },
+  }
+}
+
+type Found = (typeof FOUND)[number]
+export const SKILL_LIGHT: Record<Learned, THREE.Color> = { globe: new THREE.Color(0.4, 0.5, 1), hydra: new THREE.Color(1, 0.42, 0.1), flame: new THREE.Color(1, 0.5, 0.14), meteor: new THREE.Color(1, 0.26, 0.08), lightning: new THREE.Color(0.35, 0.65, 1) }
+const SKILL_RING = new THREE.RingGeometry(1.02, 1.14, 40).rotateX(-Math.PI / 2), SKILL_DISC = new THREE.CircleGeometry(1.02, 40).rotateX(-Math.PI / 2)
+/** Язык пламени: капля с острым концом. */
+const TONGUE = new THREE.LatheGeometry([[0, -0.62], [0.34, -0.46], [0.46, -0.16], [0.34, 0.2], [0.14, 0.56], [0, 0.95]].map(([x, y]) => new THREE.Vector2(x, y)), 7)
+const STONE = new THREE.IcosahedronGeometry(0.42, 0), TAIL = new THREE.ConeGeometry(0.4, 1.3, 7, 1, true).translate(0, 0.72, 0)
+const BALL = new THREE.IcosahedronGeometry(0.95, 1)
+const ZIGZAG = (() => {
+  const s = new THREE.Shape([[0.12, 0.95], [-0.46, -0.1], [-0.08, -0.1], [-0.24, -0.95], [0.48, 0.2], [0.08, 0.2], [0.42, 0.95]].map(([x, y]) => new THREE.Vector2(x, y)))
+  return new THREE.ExtrudeGeometry(s, { depth: 0.2, bevelEnabled: false }).translate(0, 0, -0.1)
+})()
+
+/** Навык, который ждёт героя: светящийся знак над кругом на полу. */
+export function makeSkill(spell: Found) {
+  const lit = (r: number, g: number, b: number, opacity = 1) => withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(r, g, b), transparent: opacity < 1, opacity, depthWrite: opacity === 1, side: opacity < 1 ? THREE.DoubleSide : THREE.FrontSide }), 'actor')
+  const mesh = new THREE.Group(), sign = new THREE.Group(), c = SKILL_LIGHT[spell]
+  const add = (geo: THREE.BufferGeometry, mat: THREE.Material, scale = 1, y = 0) => { const m = new THREE.Mesh(geo, mat); m.scale.setScalar(scale); m.position.y = y; sign.add(m); return m }
+  if (spell === 'flame') { add(TONGUE, lit(1.5, 0.75, 0.08), 0.55, -0.16); add(TONGUE, lit(0.95, 0.12, 0.01, 0.62)) }
+  else if (spell === 'globe') { add(STONE, lit(1.1, 1.7, 3)); add(BALL, lit(0.12, 0.25, 1.5, 0.5), 0.78); add(BALL, lit(0.1, 0.1, 0.9, 0.25)); add(ZIGZAG, lit(0.6, 1.2, 2.6), 0.62) }
+  else if (spell === 'lightning') { add(ZIGZAG, lit(0.22, 0.6, 1.7)); add(ZIGZAG, lit(0.05, 0.16, 0.9, 0.35), 1.22) }
+  else {
+    // Камень летит наискось, хвост тянется за ним.
+    add(STONE, lit(0.07, 0.02, 0.012)).rotation.set(0.4, 0.7, 0)
+    add(STONE, lit(0.9, 0.09, 0.008, 0.4), 1.25)
+    add(TAIL, lit(1.1, 0.28, 0.02, 0.45)); add(TAIL, lit(0.8, 0.05, 0.005, 0.35), 1.3)
+    sign.rotation.z = -0.55
+  }
+  const tilt = sign.rotation.z, spin = new THREE.Group()
+  spin.add(sign)
+  mesh.add(spin, new THREE.Mesh(SKILL_RING, lit(c.r * 0.8, c.g * 0.55, c.b * 0.8, 0.85)), new THREE.Mesh(SKILL_DISC, lit(c.r * 0.5, c.g * 0.35, c.b * 0.5, 0.22)))
+  mesh.children[1].position.y = 0.07
+  mesh.children[2].position.y = 0.05
+  return {
+    mesh,
+    update: (time: number, k: number, yaw: number) => {
+      // Плоский знак не крутится, а покачивается лицом к камере: так его легче узнать.
+      spin.rotation.y = yaw + Math.sin(time * 1.6) * 0.55
+      spin.position.y = 1.55 + Math.sin(time * 2.2) * 0.14
+      sign.rotation.z = tilt + Math.sin(time * 1.1) * 0.05
+      mesh.scale.setScalar(Math.max(0.001, k))
+      mesh.children[1].scale.setScalar(1 + 0.06 * Math.sin(time * 3))
     },
   }
 }
@@ -226,37 +272,36 @@ export function makeDais(): THREE.Object3D {
 /** Надевает на мага вещь, полученную за зачистку. */
 export function wear(root: THREE.Object3D, item: Reward) {
   const chest = root.getObjectByName('chest')
-  if (item.id === 'bone_armor' && chest) {
-    const bone = 0xe9dfc0, parts: Part[] = []
-    const rib = new THREE.TorusGeometry(0.42, 0.045, 4, 9, Math.PI), spike = new THREE.ConeGeometry(0.07, 0.36, 5), ball = new THREE.IcosahedronGeometry(0.21)
-    for (let i = 0; i < 3; i++) parts.push({ geo: rib, color: bone, at: [0, 0.12 + i * 0.13, 0.05], rot: [Math.PI / 2, 0, 0], scale: [1 - i * 0.04, 0.95, 1] })
-    for (const s of [-1, 1]) {
-      parts.push({ geo: ball, color: bone, at: [s * 0.48, 0.42, 0], scale: [1.1, 0.8, 1.1] })
-      for (let i = -1; i <= 1; i++) parts.push({ geo: spike, color: 0xfff6da, at: [s * 0.58, 0.6, i * 0.14], rot: [i * 0.5, 0, -s * 0.55] })
-    }
-    chest.add(new THREE.Mesh(sculpt(parts), tinted()))
+  // Сердце: горит на груди в чёрной оправе.
+  if (item.id === 'demon_heart' && chest) {
+    const lobe = new THREE.IcosahedronGeometry(0.1, 1), y = 0.3, z = 0.5
+    chest.add(new THREE.Mesh(sculpt([
+      ...[-1, 1].flatMap((s): Part[] => [
+        { geo: lobe, color: 0xff1a22, at: [s * 0.062, y + 0.04, z], glow: 2 },
+        { geo: new THREE.ConeGeometry(0.03, 0.2, 4).translate(0, 0.1, 0), color: 0x2a1014, at: [s * 0.13, y + 0.06, z - 0.02], rot: [0.2, 0, -s * 0.9] },
+      ]),
+      { geo: new THREE.ConeGeometry(0.135, 0.2, 7), color: 0xff1a22, at: [0, y - 0.08, z], rot: [Math.PI, 0, 0], scale: [1, 1, 0.75], glow: 2 },
+    ]), tinted()))
   }
+  // Плащ истинного мага: глубокий синий с золотым воротом и сияющей застёжкой.
   const cape = root.getObjectByName('Mage_Cape') as THREE.Mesh | undefined
-  if (item.id === 'scale_cloak' && cape?.isMesh) {
-    cape.material = new THREE.MeshStandardMaterial({ color: 0x2f9c7d, flatShading: true })
-  }
-  // Чёрные пластины на голове: гребень и светящиеся прорези.
-  const head = root.getObjectByName('head')
-  // Корона рогов вокруг тульи шляпы.
-  if (item.id === 'demon_crown' && head) {
-    const parts: Part[] = []
+  if (item.id === 'mage_mantle' && cape?.isMesh) {
+    cape.material = new THREE.MeshStandardMaterial({ color: 0x2b49d8, emissive: 0x0a1a66, flatShading: true })
+    const parts: Part[] = [], gold = 0xf2c14a
     for (let i = 0; i < 7; i++) {
-      const a = (i / 7) * Math.PI * 2, s = Math.sin(a), c = Math.cos(a), cone = new THREE.ConeGeometry(0.085, 0.6, 5).translate(0, 0.3, 0)
-      parts.push({ geo: cone, color: 0x3a2226, at: [s * 0.56, 0.86, c * 0.56], rot: [c * 0.5, 0, -s * 0.5] }, { geo: new THREE.IcosahedronGeometry(0.07), color: 0xff5a1a, at: [s * 0.6, 0.86, c * 0.6], glow: 2 })
+      // Стоячий ворот раскрыт спереди.
+      const a = Math.PI + (i - 3) * 0.42, s = Math.sin(a), c = Math.cos(a)
+      parts.push({ geo: new THREE.BoxGeometry(0.2, 0.34, 0.04), color: 0x2b49d8, at: [s * 0.42, 0.56, c * 0.42], rot: [c * 0.35, a, -s * 0.35] }, { geo: new THREE.BoxGeometry(0.21, 0.05, 0.06), color: gold, at: [s * 0.48, 0.73, c * 0.48], rot: [c * 0.35, a, -s * 0.35], glow: 0.5 })
     }
-    head.add(new THREE.Mesh(sculpt(parts), tinted()))
+    for (const s of [-1, 1]) parts.push({ geo: new THREE.IcosahedronGeometry(0.08), color: 0x6fc4ff, at: [s * 0.3, 0.5, 0.36], glow: 2 }, { geo: new THREE.TorusGeometry(0.1, 0.025, 4, 8), color: gold, at: [s * 0.3, 0.5, 0.36], glow: 0.5 })
+    root.getObjectByName('chest')!.add(new THREE.Mesh(sculpt(parts), tinted()))
   }
-  if (item.id === 'xeno_carapace' && head) {
-    const plate = new THREE.IcosahedronGeometry(1, 1), slit = new THREE.BoxGeometry(1, 1, 1), parts: Part[] = []
-    for (const s of [-1, 1]) for (let i = 0; i < 3; i++) parts.push(
-      { geo: plate, color: 0x4a5f88, at: [s * (0.52 + i * 0.05), 0.16 + i * 0.2, -0.08 - i * 0.12], rot: [0.5, 0, -s * 0.5], scale: [0.09, 0.2, 0.3] },
-      { geo: slit, color: 0x35ffd0, at: [s * (0.61 + i * 0.05), 0.16 + i * 0.2, 0], rot: [0.5, 0, -s * 0.5], scale: [0.03, 0.05, 0.24], glow: 1.8 },
-    )
-    head.add(new THREE.Mesh(sculpt(parts), tinted()))
+  // Сапоги с золотыми крыльями. Кость голени смотрит вниз.
+  if (item.id === 'swift_boots') for (const side of ['l', 'r']) {
+    const shin = root.getObjectByName(`lowerleg${side}`), s = side === 'l' ? 1 : -1
+    if (!shin) continue
+    const parts: Part[] = [{ geo: new THREE.CylinderGeometry(0.17, 0.15, 0.2, 8), color: 0x7a3d1a, at: [0, 0.1, 0] }, { geo: new THREE.TorusGeometry(0.165, 0.03, 4, 8).rotateX(Math.PI / 2), color: 0xffd24a, at: [0, 0.02, 0], glow: 0.7 }]
+    for (let i = 0; i < 3; i++) parts.push({ geo: new THREE.ConeGeometry(0.06, 0.42 - i * 0.08, 4).translate(0, 0.2, 0), color: 0xfff0b8, at: [s * 0.16, 0.12 + i * 0.05, 0], rot: [0, 0, -s * (2.2 - i * 0.4)], scale: [1, 1, 0.5], glow: 0.9 })
+    shin.add(new THREE.Mesh(sculpt(parts), tinted()))
   }
 }

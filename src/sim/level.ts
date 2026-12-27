@@ -1,12 +1,13 @@
 import { CELL, Grid } from './grid.ts'
 import { crowd, guard, reachable, rng } from './crowd.ts'
 
-export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'brute' | 'gorgon' | 'source'
-export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell'
+export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'brute' | 'gorgon' | 'source' | 'trooper' | 'sergeant' | 'turret' | 'tank'
+export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell' | 'city'
 /** Порядок уровней: по нему же их выбирают цифрами. */
-export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell']
+export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell', 'city']
 /** Вещь за зачистку уровня. */
-export interface Reward { id: 'bone_armor' | 'scale_cloak' | 'xeno_carapace' | 'demon_crown'; name: string; text: string; armor: number }
+/** Вещь за полную зачистку. heal — сколько здоровья она возвращает в секунду, field — сколько прочности силового поля, speed — прибавка к скорости бега. */
+export interface Reward { id: 'demon_heart' | 'mage_mantle' | 'swift_boots'; name: string; text: string; heal?: number; field?: number; speed?: number }
 /** rot — светильник висит на стене и смотрит в эту сторону; blink — аварийный, мигает; broken — неисправный, судорожно вспыхивает; intensity 0 — перегорел. */
 export interface Lamp { x: number; z: number; radius: number; intensity: number; color: number; rot?: number; blink?: boolean; broken?: boolean }
 /** low — преграда только под ногами: ходить нельзя, а снаряды пролетают. */
@@ -22,7 +23,9 @@ export interface Level {
   cleared: string
   /** Куда ведёт портал после зачистки; null — это последний уровень. */
   next: LevelId | null
-  reward: Reward
+  /** Подарок за полную зачистку: вещь или новое заклинание. У последнего уровня его нет. */
+  reward?: Reward
+  teaches?: 'hydra'
   grid: Grid
   rooms: Room[]
   props: Prop[]
@@ -53,6 +56,12 @@ export interface Level {
   enemies: { x: number; z: number; kind: EnemyKind; vent?: number }[]
   /** Сундук, стоящий на карте с самого начала. */
   chests: { x: number; z: number }[]
+  /** Двери в стенах: точка на стене и куда они смотрят. Обычная выпускает один отряд, arena — подкрепления, пока жив босс. */
+  doors?: { x: number; z: number; rot: number; arena: boolean }[]
+  /** Ворота: клетки, которые закрыты, пока герой не подойдёт вплотную. */
+  barriers?: { x: number; z: number; w: number; h: number }[]
+  /** Зал последнего босса: он просыпается, когда герой входит сюда, и не выходит наружу. */
+  arena?: Room
 }
 
 export const CRYSTAL_RADIUS = 0.75
@@ -141,14 +150,13 @@ const CENTER: [string, number, number, number][] = [
 const OBELISKS: [number, number][] = [[15, 37], [89, 21]]
 
 export const rewards = {
-  bone_armor: { id: 'bone_armor', name: 'Костяной доспех', text: 'Рёбра павших скелетов, скреплённые гоблинскими клыками', armor: 0.1 },
-  scale_cloak: { id: 'scale_cloak', name: 'Плащ из чешуи', text: 'Сброшенная кожа рептилоидов, прочнее любой кольчуги', armor: 0.1 },
-  xeno_carapace: { id: 'xeno_carapace', name: 'Панцирь ксеноморфа', text: 'Чёрные пластины, которые не берёт даже кислота', armor: 0.1 },
-  demon_crown: { id: 'demon_crown', name: 'Корона цитадели', text: 'Рога поверженных демонов, в которых ещё тлеет адский огонь', armor: 0.1 },
+  demon_heart: { id: 'demon_heart', name: 'Сердце демона', text: 'Всё ещё бьётся и гонит по жилам чужую жизнь', heal: 3 },
+  mage_mantle: { id: 'mage_mantle', name: 'Плащ истинного мага', text: 'Сам сплетает силовое поле вокруг хозяина', field: 5 },
+  swift_boots: { id: 'swift_boots', name: 'Сапоги-скороходы', text: 'Крылья на них настоящие', speed: 0.2 },
 } satisfies Record<Reward['id'], Reward>
 
 /** Мини-боссы: видны их полоски здоровья, метеор их не убивает, а толпа и взрывы не сдвигают. */
-export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon']
+export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon', 'tank']
 
 /** Сколько гоблинов стоит вокруг портала сверх обычных стай. */
 const GATE_GOBLINS = 18
@@ -227,7 +235,7 @@ export function buildDungeon(): Level {
   guard(reachable(grid, blocked, spawn), grid, enemies, gate, 'goblin', GATE_GOBLINS, 4)
 
   return {
-    id: 'dungeon', name: 'Подземелье', cleared: 'Подземелье зачищено', next: 'jungle', reward: rewards.bone_armor,
+    id: 'dungeon', name: 'Подземелье', cleared: 'Подземелье зачищено', next: 'jungle', reward: rewards.demon_heart,
     grid, rooms: ROOMS, props, torches, lamps: [], vents: [], springs: [], pools: [], ambushes: [], puddles: [], gate, crystals, obelisks, colliders, blocked, spawn,
     enemies,
     chests: [{ x: 62 * GROW * CELL, z: 17 * GROW * CELL }],

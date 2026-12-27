@@ -1,5 +1,5 @@
-export type SpellId = 'fireball' | 'flame' | 'meteor' | 'lightning' | 'shield' | 'teleport'
-export const SPELL_IDS: SpellId[] = ['fireball', 'flame', 'meteor', 'lightning', 'shield', 'teleport']
+export type SpellId = 'fireball' | 'flame' | 'meteor' | 'lightning' | 'shield' | 'teleport' | 'hydra' | 'globe'
+export const SPELL_IDS: SpellId[] = ['fireball', 'flame', 'meteor', 'lightning', 'shield', 'teleport', 'hydra', 'globe']
 export const MAX_LEVEL = 5
 
 /** Заклинания первого уровня. cost — расход маны; у струи он посекундный. */
@@ -8,11 +8,15 @@ export const SPELLS = {
   flame: { cost: 30, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
   meteor: { cost: 40, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
   /** Каждая следующая цель получает 90% от предыдущей. */
-  lightning: { cost: 25, cooldown: 0.7, damage: 120, falloff: 0.9, targets: 6, range: 22, aim: 6, jump: 7.5 },
+  lightning: { cost: 25, cooldown: 0.7, damage: 156, falloff: 0.9, targets: 6, range: 22, aim: 6, jump: 7.5 },
   /** Силовое поле держится, пока не примет capacity урона. */
   shield: { cost: 30, cooldown: 1, capacity: 80 },
   /** Перенос к курсору, но не дальше range и не сквозь стены. wave — урон волны в точке прибытия: появляется со второго уровня. */
   teleport: { cost: 20, cooldown: 0.6, range: 30, wave: 0, waveRadius: 2.5 },
+  /** Огненная гидра стоит на месте life секунд и раз в every секунд бросает фаербол в ближайшего врага не дальше range. reach — как далеко её можно призвать. */
+  hydra: { cost: 40, cooldown: 1, damage: 30, splash: 15, splashRadius: 2.5, every: 1, life: 40, range: 20, reach: 26 },
+  /** Шаровая молния летит по прямой и бьёт всех ближе radius: каждому dps урона в секунду. power — весь её запас урона: чем меньше осталось, тем меньше шар и радиус. */
+  globe: { cost: 60, cooldown: 2.67, power: 1800, dps: 288, radius: 5, speed: 7.5, life: 8, tick: 0.1 },
 }
 export type Spells = typeof SPELLS
 
@@ -21,19 +25,31 @@ const GROWTH: { [K in SpellId]: { cost: number } & Partial<Record<keyof Spells[K
   fireball: { cost: 1, damage: 8, splash: 4, splashRadius: 0.25 },
   flame: { cost: 4, dps: 45, range: 0.9, halfWidth: 0.1 },
   meteor: { cost: 5, radius: 0.6, cooldown: -0.25 },
-  lightning: { cost: 4, damage: 25, targets: 3 },
+  lightning: { cost: 4, damage: 33, targets: 3 },
   shield: { cost: 5, capacity: [40, 60, 80, 100] },
   teleport: { cost: 3, wave: 25, waveRadius: 0.6, cooldown: -0.08 },
+  hydra: { cost: 8, damage: 10, splash: 5, every: -0.125 },
+  /** Каждый следующий уровень даёт больше предыдущего. */
+  globe: { cost: 8, power: [600, 800, 1000, 1200], dps: [48, 64, 80, 96], radius: [0.3, 0.4, 0.5, 0.6] },
 }
 
 export type Levels = Record<SpellId, number>
-export const FIRST_LEVELS: Levels = { fireball: 1, flame: 1, meteor: 1, lightning: 1, shield: 1, teleport: 1 }
+/** С чем начинает новый герой. 0 — навык ещё не открыт: он лежит в начале одного из уровней. */
+export const FIRST_LEVELS: Levels = { fireball: 1, flame: 0, meteor: 0, lightning: 0, shield: 1, teleport: 1, hydra: 0, globe: 0 }
+/** Навыки, которые нужно найти, и номер уровня, в начале которого каждый лежит: подземелье, джунгли, корабль, город. */
+export const FOUND = ['flame', 'meteor', 'lightning', 'globe'] as const
+const FOUND_AT = { flame: 1, meteor: 2, lightning: 3, globe: 5 }
+/** Навыки, лежащие на первых n уровнях. */
+export const foundBy = (n: number) => FOUND.filter((s) => FOUND_AT[s] <= n)
+/** Все навыки, которых нет у нового героя. Гидру дают за полную зачистку корабля. */
+export const LEARNED = [...FOUND, 'hydra'] as const
+export type Learned = (typeof LEARNED)[number]
 
-/** Числа заклинания на данном уровне. */
+/** Числа заклинания на данном уровне; у неоткрытого — как на первом. */
 export function spellAt<K extends SpellId>(id: K, level: number): Spells[K] {
-  const s: Record<string, number> = { ...SPELLS[id] }
+  const s: Record<string, number> = { ...SPELLS[id] }, up = Math.max(0, level - 1)
   for (const [k, add] of Object.entries(GROWTH[id])) {
-    const more = Array.isArray(add) ? add.slice(0, level - 1).reduce((a, b) => a + b, 0) : add * (level - 1)
+    const more = Array.isArray(add) ? add.slice(0, up).reduce((a, b) => a + b, 0) : add * up
     s[k] = Math.round((s[k] + more) * 100) / 100
   }
   return s as Spells[K]
@@ -41,5 +57,5 @@ export function spellAt<K extends SpellId>(id: K, level: number): Spells[K] {
 
 export const spellsAt = (l: Levels): Spells => ({
   fireball: spellAt('fireball', l.fireball), flame: spellAt('flame', l.flame), meteor: spellAt('meteor', l.meteor),
-  lightning: spellAt('lightning', l.lightning), shield: spellAt('shield', l.shield), teleport: spellAt('teleport', l.teleport),
+  lightning: spellAt('lightning', l.lightning), shield: spellAt('shield', l.shield), teleport: spellAt('teleport', l.teleport), hydra: spellAt('hydra', l.hydra), globe: spellAt('globe', l.globe),
 })
