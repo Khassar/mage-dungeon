@@ -5,6 +5,7 @@ import { buildArena } from './arena.ts'
 import { reachable } from '../src/sim/crowd.ts'
 import { buildHell } from '../src/sim/hell.ts'
 import { buildCity } from '../src/sim/city.ts'
+import { buildHive } from '../src/sim/hive.ts'
 import { buildShip } from '../src/sim/ship.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
 import { BOSSES, buildDungeon, type Level } from '../src/sim/level.ts'
@@ -215,7 +216,7 @@ test('гоблин → сфера на его месте, без сундука:
   assert.deepEqual([w.power, w.maxMana, w.manaRegen], [1, 100, 10])
   const { kind } = w.orbs[0]
   run(w, 2, (q) => ({ moveX: at.x - q.player.x, moveZ: at.z - q.player.z }))
-  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [kind === 'fire' ? 1.02 : 1, kind === 'mana' ? 105 : 100, kind === 'regen' ? 10.2 : 10])
+  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [kind === 'fire' ? 1.02 : 1, kind === 'mana' ? 103 : 100, kind === 'regen' ? 10.2 : 10])
   const { w: v, e: t } = duel('goblin', 4)
   v.player.orbs.fire = 2
   v.step(DT, { ...still(v), fire: true, aimX: t.x, aimZ: t.z })
@@ -352,7 +353,7 @@ test('зачистка: награда, портал перед героем и 
 
   const j = new World(1, w.level.next!, w.carry)
   assert.equal(j.level.id, 'jungle')
-  assert.deepEqual([j.player.orbs, j.player.levels.meteor, j.player.mana, j.player.items[0].id], [{ fire: 3, mana: 2, regen: 0, life: 0 }, 4, 110, 'demon_heart'])
+  assert.deepEqual([j.player.orbs, j.player.levels.meteor, j.player.mana, j.player.items[0].id], [{ fire: 3, mana: 2, regen: 0, life: 0 }, 4, 106, 'demon_heart'])
   assert.deepEqual(new Set(j.enemies.map((q) => q.kind)), new Set(['reptile', 'snake', 'gorgon']))
   const g = j.enemies.find((q) => q.kind === 'reptile')!
   j.enemies = [g]
@@ -426,6 +427,7 @@ test('уровни просторные, врагов много, и все он
   }
   const { speed } = TUNING.player
   for (const kind of ['skeleton', 'goblin', 'reptile', 'snake', 'spider'] as const) assert.ok(TUNING.enemies[kind].run < speed - 0.4 && TUNING.enemies[kind].run > 6.5, kind)
+  for (const kind of ['gnawer', 'quill', 'hulk'] as const) assert.ok(TUNING.enemies[kind].run < speed, kind)
   assert.ok(TUNING.enemies.xeno.run > speed * 1.1, 'ксеноморф быстрее героя')
   assert.equal(TUNING.enemies.spitter.run, speed / 2, 'жирный вдвое медленнее')
 })
@@ -477,7 +479,7 @@ test('сферы маны поднимают предел и скорость в
   run(w, 1, () => ({}))
   assert.ok(Math.abs(w.player.mana - 12) < 0.01, `за секунду ${w.player.mana}`)
   run(w, 10, () => ({}))
-  assert.equal(w.player.mana, 120)
+  assert.equal(w.player.mana, 112)
 })
 
 test('каждый уровень делает заклинание сильнее и дороже', () => {
@@ -541,8 +543,8 @@ test('телепорт со второго уровня бьёт волной в
 })
 
 test('до обелисков можно дойти, и по два стоит на каждом уровне', () => {
-  for (const l of [buildDungeon(), buildJungle(), buildShip(), buildHell(), buildCity()]) {
-    assert.equal(l.obelisks.length, l.id === 'hell' ? 0 : 2)
+  for (const l of [buildDungeon(), buildJungle(), buildShip(), buildHell(), buildCity(), buildHive()]) {
+    assert.equal(l.obelisks.length, l.springs.length ? 0 : 2)
     const { w } = l.grid, cell = (x: number, z: number) => Math.floor(z / CELL) * w + Math.floor(x / CELL)
     const seen = new Set([cell(l.spawn.x, l.spawn.z)])
     for (const c of seen) for (const n of [c - 1, c + 1, c - w, c + w]) if (!l.blocked[n]) seen.add(n)
@@ -552,7 +554,7 @@ test('до обелисков можно дойти, и по два стоит �
 })
 
 test('стычка с одной стаей не поднимает полкарты', () => {
-  for (const id of ['dungeon', 'jungle', 'ship', 'hell', 'city'] as const) {
+  for (const id of ['dungeon', 'jungle', 'ship', 'hell', 'city', 'hive'] as const) {
     const w = new World(1, id), awake = new Set<number>(), { grid } = w.level
     // Засады проверяются отдельно: здесь важно, как далеко расходится тревога.
     w.level.ambushes = []
@@ -564,7 +566,7 @@ test('стычка с одной стаей не поднимает полкар
     place(w.player, e.x + Math.sin(a) * 14, e.z + Math.cos(a) * 14)
     for (let i = 0; i < 180; i++) { w.player.hp = 100; w.step(DT, { ...still(w), fire: true, aimX: e.x, aimZ: e.z }); note() }
     // В городе врагов вдвое больше, и рядом могут распахнуться двери.
-    assert.ok(awake.size > 3 && awake.size < (id === 'city' ? 160 : 110), `${id}: проснулись ${awake.size}`)
+    assert.ok(awake.size > 3 && awake.size < (id === 'city' || id === 'hive' ? 160 : 110), `${id}: проснулись ${awake.size}`)
   }
 })
 
@@ -808,7 +810,7 @@ test('бес бросает огонь издалека, а вблизи дер�
 })
 
 test('портал посреди карты есть на каждом уровне, до него можно дойти, и он сразу уводит дальше', () => {
-  for (const [l, to] of [[buildDungeon(), 'jungle'], [buildJungle(), 'ship'], [buildShip(), 'hell'], [buildHell(), 'city']] as const) {
+  for (const [l, to] of [[buildDungeon(), 'jungle'], [buildJungle(), 'ship'], [buildShip(), 'hell'], [buildHell(), 'city'], [buildHive(), 'dungeon']] as const) {
     const g = l.gate!, open = reachable(l.grid, l.blocked, l.spawn)
     assert.ok(open[Math.floor(g.z / CELL) * l.grid.w + Math.floor(g.x / CELL)], `${l.name}: не дойти`)
     assert.ok(Math.abs(g.x / l.grid.worldW - 0.5) < 0.15 && Math.abs(g.z / l.grid.worldH - 0.5) < 0.15, `${l.name}: портал не в центре`)
@@ -972,7 +974,7 @@ test('навыки: закрыты с начала, лежат у входа н�
 })
 
 test('пропущенные навыки ждут у входа на следующих уровнях, а найденные больше не лежат', () => {
-  for (const [id, n] of [['dungeon', 1], ['jungle', 2], ['ship', 3], ['hell', 3], ['city', 4]] as const) {
+  for (const [id, n] of [['dungeon', 1], ['jungle', 2], ['ship', 3], ['hell', 3], ['city', 4], ['hive', 4]] as const) {
     const w = new World(1, id)
     assert.equal(w.skills.length, n, id)
     for (const a of w.skills) for (const b of w.skills) if (a !== b) assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 3.9, `${id}: навыки слиплись`)
@@ -1297,8 +1299,8 @@ test('шаровая молния: летит по прямой, бьёт все
   fly(weak, 0.8, cast)
   assert.ok(weak.enemies.every((e) => e.state === 'dead'))
   assert.ok(Math.abs(weak.globes[0].full - weak.globes[0].left - 40) < 0.01)
-  // Лежит в начале пятого уровня, и только там.
-  assert.deepEqual((['dungeon', 'jungle', 'ship', 'hell', 'city'] as const).map((id) => new World(1, id).skills.some((k) => k.spell === 'globe')), [false, false, false, false, true])
+  // Лежит в начале пятого уровня; кто его пропустил, найдёт на шестом.
+  assert.deepEqual((['dungeon', 'jungle', 'ship', 'hell', 'city', 'hive'] as const).map((id) => new World(1, id).skills.some((k) => k.spell === 'globe')), [false, false, false, false, true, true])
 })
 
 test('каждый следующий уровень шаровой молнии даёт больше предыдущего', () => {
@@ -1307,9 +1309,15 @@ test('каждый следующий уровень шаровой молнии
 })
 
 test('сложность меняет здоровье врагов и урон по герою', () => {
-  for (const [d, k] of [['easy', 0.65], ['normal', 1], ['hard', 1.25]] as const) {
+  for (const [d, k] of [['easy', 0.5], ['normal', 1], ['hard', 1.25]] as const) {
     assert.deepEqual([DIFFICULTY[d].hp, DIFFICULTY[d].damage], [k, k])
-    for (const id of ['dungeon', 'hell', 'city'] as const) for (const e of new World(1, id, SKILLED, d).enemies) assert.equal(e.hp, TUNING.enemies[e.kind].hp * k)
+    for (const id of ['dungeon', 'hell', 'city', 'hive'] as const) for (const e of new World(1, id, SKILLED, d).enemies) assert.equal(e.hp, (id === 'hive' && e.kind === 'source' ? TUNING.nest.hp : TUNING.enemies[e.kind].hp) * k)
+    // Поля врагов вдвое слабее только на лёгком уровне, и восстанавливаются они до того же предела.
+    const city = new World(1, 'city', SKILLED, d), guard = city.enemies.find((e) => e.kind === 'sergeant')!, full = 250 * (d === 'easy' ? 0.5 : 1)
+    assert.equal(guard.shield, full)
+    guard.shield = 1; guard.sinceHurt = 99; city.enemies = [guard]
+    live(city, 6)
+    assert.equal(guard.shield, full)
     const w = new World(1, buildArena(), SKILLED, d)
     w.enemies.length = 0; w.won = true
     w['hurtPlayer'](20, 0, { x: 0, z: 0 })
@@ -1317,5 +1325,145 @@ test('сложность меняет здоровье врагов и урон 
     w.player.poison = 1
     w.step(DT, still(w))
     assert.ok(Math.abs(w.player.hp - (100 - 20 * k - TUNING.poisonDps * k * DT)) < 1e-6)
+  }
+})
+
+/** Логово улья: герой в стороне от портала, из врагов — только перечисленные, рядом с ним. */
+const lair = (...list: [string, number, number][]) => {
+  const w = new World(1, 'hive', SKILLED), g = w.level.gate!, pool = [...w.enemies]
+  place(w.player, g.x + 6, g.z + 4)
+  w.enemies = list.map(([kind, dx, dz]) => { const e = pool.splice(pool.findIndex((q) => q.kind === kind), 1)[0]; place(e, w.player.x + dx, w.player.z + dz); return Object.assign(e, { px: e.x, pz: e.z, state: 'chase', awake: true }) })
+  return w
+}
+
+test('улей: спираль без коротких путей, три гнезда по дороге, четыре громилы на пути и четыре у портала', () => {
+  const l = buildHive(), { w } = l.grid, cell = (x: number, z: number) => Math.floor(z / CELL) * w + Math.floor(x / CELL), g = l.gate!
+  const dist = new Map([[cell(l.spawn.x, l.spawn.z), 0]])
+  for (const [c, d] of dist) for (const n of [c - 1, c + 1, c - w, c + w]) if (!l.blocked[n] && !dist.has(n)) dist.set(n, d + 1)
+  const way = (o: { x: number; z: number }) => Math.min(...[[3, 0], [-3, 0], [0, 3], [0, -3]].map(([x, z]) => dist.get(cell(o.x + x, o.z + z)) ?? Infinity)) * CELL, total = way(g)
+  assert.ok(total > 600, `путь до портала ${total} м`)
+  assert.ok(Math.hypot(l.spawn.x - g.x, l.spawn.z - g.z) < 100, 'по прямой близко, а идти далеко')
+  assert.equal(l.springs.length, 3)
+  const nests = l.springs.map(way)
+  assert.ok(nests[0] > total * 0.15 && nests[0] < nests[1] && nests[1] < nests[2] && nests[2] < total * 0.9, nests.join())
+  const hulks = l.enemies.filter((e) => e.kind === 'hulk'), near = hulks.filter((e) => Math.hypot(e.x - g.x, e.z - g.z) < 20)
+  assert.deepEqual([hulks.length, near.length], [8, 4])
+  const count = (kind: string) => l.enemies.filter((e) => e.kind === kind).length
+  assert.ok(count('gnawer') > 550 && count('quill') > 80, `${count('gnawer')} и ${count('quill')}`)
+  // Свет — от растений: у каждого светящегося свой.
+  assert.ok(l.lamps.length > 60 && l.lamps.length === l.props.length && !l.torches.length)
+})
+
+test('шипострел: в полтора раза живучее сержанта и стреляет тремя шипами сразу в разные стороны', () => {
+  assert.equal(TUNING.enemies.quill.hp, TUNING.enemies.sergeant.hp * 1.5)
+  const w = lair(['quill', -10, 0])
+  for (let i = 0; i < 300 && !w.spits.length; i++) w.step(DT, still(w))
+  assert.deepEqual(w.spits.map((s) => s.shot), ['spine', 'spine', 'spine'])
+  const [a, b, c] = w.spits.map((s) => Math.atan2(s.dx, s.dz)).sort((x, y) => x - y)
+  assert.ok(Math.abs(b - a - 0.21) < 1e-6 && Math.abs(c - b - 0.21) < 1e-6)
+})
+
+test('раны шипострела и громилы медленно затягиваются, а у грызунов нет', () => {
+  const w = lair(['quill', -10, 0], ['hulk', 0, -12], ['gnawer', -8, 2])
+  const before = w.enemies.map((e) => (e.hp *= 0.5)), full = w.enemies.map((e) => TUNING.enemies[e.kind].hp)
+  w.player.armor = 1
+  live(w, 2, () => { w.player.hp = 100 })
+  const back = w.enemies.map((e, i) => (e.hp - before[i]) / full[i])
+  assert.ok(Math.abs(back[0] - 0.03) < 0.001 && Math.abs(back[1] - 0.012) < 0.001 && back[2] === 0, back.join())
+  for (const e of w.enemies) e.hp = TUNING.enemies[e.kind].hp - 0.01
+  live(w, 1, () => { w.player.hp = 100 })
+  assert.deepEqual(w.enemies.slice(0, 2).map((e) => e.hp), full.slice(0, 2))
+})
+
+test('громила бросает яйцо: через две секунды после падения взрыв и ровно двадцать грызунов, которые бегут к герою', () => {
+  const w = lair(['hulk', -12, 0])
+  for (let i = 0; i < 400 && !w.eggs.length; i++) w.step(DT, still(w))
+  assert.equal(w.eggs.length, 1)
+  const [egg] = w.eggs, hulk = w.enemies[0]
+  assert.ok(Math.hypot(egg.x - w.player.x, egg.z - w.player.z) < TUNING.hulk.miss + 1)
+  // Дальше громила не участвует.
+  w.enemies = []
+  place(w.player, egg.x + 2, egg.z)
+  let land = 0, burst = 0, hurt = 0, t = 0
+  for (; t < 5 && !burst; t += DT) {
+    w.events.length = 0; w.step(DT, still(w))
+    assert.ok(!w.won, 'пока яйцо цело, победы нет')
+    for (const e of w.events) { if (e.type === 'eggLand') land = t; if (e.type === 'eggBurst') burst = t; if (e.type === 'playerHit') hurt++ }
+  }
+  assert.ok(Math.abs(burst - land - 2) < 0.03, `${land} → ${burst}`)
+  assert.equal(hurt, 1)
+  w.player.armor = 1
+  live(w, 0.2)
+  assert.deepEqual([w.eggs.length, w.enemies.length, new Set(w.enemies.map((e) => e.kind)).size], [0, 20, 1])
+  assert.ok(w.enemies.every((e) => e.spring === 1000 + hulk.id && e.awake))
+  live(w, 1.5)
+  assert.ok(w.enemies.filter((e) => e.state !== 'dead' && Math.hypot(e.x - w.player.x, e.z - w.player.z) < 4).length > 10)
+  // Сфер из вылупившихся не выпадает.
+  for (const e of w.enemies) w.hurtEnemy(e, 999, 0, 0)
+  assert.equal(w.orbs.length, 0)
+  live(w, 0.1)
+  assert.ok(w.won)
+})
+
+test('громила вблизи бьёт о землю и не засыпает уровень яйцами без конца', () => {
+  const close = lair(['hulk', -3, 0])
+  assert.ok(live(close, 2, () => { close.player.hp = 100 }).some((e) => e.type === 'stomp'))
+  const w = lair(['hulk', -12, 0])
+  let most = 0
+  live(w, 40, () => { w.player.hp = 100; place(w.player, w.level.gate!.x + 6, w.level.gate!.z + 4); most = Math.max(most, w.enemies.filter((e) => e.kind === 'gnawer' && e.state !== 'dead').length) })
+  assert.ok(most >= 40 && most <= TUNING.hulk.brood + TUNING.egg.brood, `грызунов ${most}`)
+})
+
+test('гнездо спит, пока герой далеко, потом раскидывает яйца вокруг себя, а под разрушенным открывается обелиск', () => {
+  const w = new World(1, 'hive', SKILLED), nest = w.sources[0], s = w.level.springs[0]
+  w.enemies = [nest]
+  live(w, 2)
+  assert.deepEqual([nest.state, w.eggs.length, w.obelisks.length], ['dormant', 0, 0])
+  place(w.player, s.x + 8, s.z + 4)
+  live(w, 0.1)
+  assert.deepEqual([nest.state, w.eggs.length], ['active', 3])
+  assert.ok(w.eggs.every((g) => Math.hypot(g.x - s.x, g.z - s.z) < TUNING.nest.max + 5 && !w.blocked[Math.floor(g.z / CELL) * w.level.grid.w + Math.floor(g.x / CELL)]))
+  let most = 0
+  live(w, 30, () => { w.player.hp = 100; most = Math.max(most, w.enemies.filter((e) => e.kind === 'gnawer' && e.state !== 'dead').length) })
+  assert.ok(most >= 60 && most <= TUNING.nest.brood + TUNING.egg.brood, `грызунов ${most}`)
+  w.hurtEnemy(nest, 99999, 0, 0)
+  assert.deepEqual(w.obelisks.map((o) => [o.x, o.z, o.used]), [[s.x, s.z, false]])
+})
+
+test('улей: бонусы прошлых уровней включают всё, что осталось в городе', () => {
+  const w = new World(1, 'hive'), got = w.catchUp()!
+  // Ещё два обелиска и робот; сфер больше, чем было бы на входе в город.
+  assert.deepEqual([got.upgrades, got.life, w.player.items.length, w.maxHp], [12, 15, 3, 100 + 15 * 10])
+  assert.ok(got.orbs > new World(1, 'city').catchUp()!.orbs + 100)
+  assert.equal(w.skills.length, 0)
+})
+
+test('улей: грызун, которого толпа вдавила за растение, выбирается сам и добегает до героя', () => {
+  const l = buildHive(), { grid } = l, plants = l.colliders.filter((c) => c.low).slice(0, 25)
+  let tried = 0
+  for (const c of plants) for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const x = c.x + i * (c.r + 0.4), z = c.z + j * (c.r + 0.4), cell = Math.floor(z / CELL) * grid.w + Math.floor(x / CELL)
+    if (grid.isSolid(Math.floor(x / CELL), Math.floor(z / CELL)) || !l.blocked[cell]) continue
+    const w = new World(1, 'hive', SKILLED), e = w.enemies.find((q) => q.kind === 'gnawer')!
+    const s = [6, 7, 8, 9].flatMap((r) => Array.from({ length: 12 }, (_, k) => ({ x: c.x + Math.sin(k * 0.52) * r, z: c.z + Math.cos(k * 0.52) * r }))).find((q) => !l.blocked[Math.floor(q.z / CELL) * grid.w + Math.floor(q.x / CELL)] && grid.lineOfSight(q.x, q.z, c.x, c.z))!
+    w.enemies = [Object.assign(e, { x, z, px: x, pz: z, state: 'chase', awake: true })]
+    place(w.player, s.x, s.z)
+    live(w, 6, () => { w.player.hp = 100 })
+    assert.ok(Math.hypot(e.x - w.player.x, e.z - w.player.z) < 3, `застрял у ${x}, ${z}`)
+    tried++
+  }
+  assert.ok(tried > 20, `проверено ${tried}`)
+})
+
+test('громила, увидев героя, сразу бросает яйцо и не подходит ближе', () => {
+  for (const d of [8, 16]) {
+    const w = lair(['hulk', -d, 0]), [e] = w.enemies, g = w.level.gate!
+    Object.assign(e, { state: 'idle', awake: false })
+    place(w.player, g.x + 6, g.z + 4)
+    const x = e.x, z = e.z
+    let first = 0
+    live(w, 15, (t) => { w.player.hp = 100; place(w.player, g.x + 6, g.z + 4); if (!first && w.eggs.length) first = t; w.enemies = w.enemies.filter((q) => q === e) })
+    assert.ok(first > 0 && first < 1.1, `первое яйцо через ${first} с`)
+    assert.ok(Math.hypot(e.x - x, e.z - z) < 0.5, `сдвинулся на ${Math.hypot(e.x - x, e.z - z)} м`)
   }
 })

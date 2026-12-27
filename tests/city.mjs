@@ -1,4 +1,4 @@
-// Пятый уровень в настоящем браузере: дверь, турель, ворота, робот, победа. node tests/city.mjs
+// Пятый уровень в настоящем браузере: дверь, турель, ворота, робот, портал в улей. node tests/city.mjs
 import assert from 'node:assert/strict'
 import { page, until, text, learned, finish } from './page.mjs'
 
@@ -42,15 +42,9 @@ await page.evaluate('game.world.player.hp = 100; game.world.hurtEnemy(tank, 9999
 await until('game.world.gate && game.sfx.played.tank_death')
 await page.evaluate(`game.world.doors.forEach((d) => { d.squad = [] }); game.world.enemies.forEach((e) => { e.state = 'dead' })`)
 await until(`document.getElementById('card').classList.contains('on') && document.getElementById('card-gift').hidden`)
-assert.equal(await text('card-title'), 'Город свободен. Вы победили!')
-await page.waitForTimeout(1500)
-await page.keyboard.press('Enter')
-// Новая игра снова спрашивает сложность; выбранная держится и на других уровнях.
-await until(`!document.getElementById('menu').hidden`)
-await page.waitForTimeout(500)
-await page.keyboard.press('3')
-await until(`game.world.level.id === 'dungeon' && game.world.difficulty === 'hard' && game.world.player.items.length === 0 && document.getElementById('gear').hidden`)
-await page.keyboard.press('2')
-await until(`game.world.level.id === 'jungle' && game.world.difficulty === 'hard' && document.getElementById('difficulty').textContent === 'Не стыдно поздороваться за руку'`)
-console.log('победа и новая игра: ok')
+assert.equal(await text('card-title'), 'Город свободен')
+// Портал, который открылся после робота, и ведёт дальше.
+await page.evaluate('Object.assign(game.world.player, { x: game.world.gate.x, z: game.world.gate.z })')
+await until(`game.world.level.id === 'hive'`)
+console.log('город свободен, портал ведёт в улей: ok')
 await finish()

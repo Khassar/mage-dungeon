@@ -263,7 +263,7 @@ export class Hud {
     const { total } = world
     $('foes').textContent = `Врагов убито: ${total - world.alive} / ${total}`
     const left = world.obelisks.filter((o) => !o.used).length, springs = world.sources.length, hell = world.level.springs.length > 0
-    $('shrines').textContent = [springs ? `Источников осталось: ${springs}` : '', left ? `${hell ? 'Улучшений ждёт' : 'Обелисков осталось'}: ${left}` : ''].filter(Boolean).join(' · ')
+    $('shrines').textContent = [springs ? `${world.level.eggs ? 'Гнёзд' : 'Источников'} осталось: ${springs}` : '', left ? `${hell ? 'Улучшений ждёт' : 'Обелисков осталось'}: ${left}` : ''].filter(Boolean).join(' · ')
 
     // Шторка закрывает умение, пока оно не остыло или пока не накопилась мана.
     const skill = (id: string, cost: number, cd = 0, full = 1, active = false) => {

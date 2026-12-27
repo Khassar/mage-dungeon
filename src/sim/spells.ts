@@ -16,7 +16,7 @@ export const SPELLS = {
   /** Огненная гидра стоит на месте life секунд и раз в every секунд бросает фаербол в ближайшего врага не дальше range. reach — как далеко её можно призвать. */
   hydra: { cost: 40, cooldown: 1, damage: 30, splash: 15, splashRadius: 2.5, every: 1, life: 40, range: 20, reach: 26 },
   /** Шаровая молния летит по прямой и бьёт всех ближе radius: каждому dps урона в секунду. power — весь её запас урона: чем меньше осталось, тем меньше шар и радиус. */
-  globe: { cost: 60, cooldown: 2.67, power: 1800, dps: 288, radius: 5, speed: 7.5, life: 8, tick: 0.1 },
+  globe: { cost: 60, cooldown: 1.33, power: 1800, dps: 288, radius: 5, speed: 7.5, life: 8, tick: 0.1 },
 }
 export type Spells = typeof SPELLS
 

@@ -32,8 +32,11 @@ const VOICE: Record<EnemyKind, { notice: Sound; hit: Sound; death: Sound }> = {
   sergeant: { notice: 'trooper', hit: 'goblin_hit', death: 'trooper_death' },
   turret: { notice: 'turret_rise', hit: 'container', death: 'container' },
   tank: { notice: 'tank_wake', hit: 'container', death: 'tank_death' },
+  gnawer: { notice: 'gnawer', hit: 'xeno_hit', death: 'gnawer_death' },
+  quill: { notice: 'quill', hit: 'reptile_hit', death: 'xeno_death' },
+  hulk: { notice: 'hulk', hit: 'xeno_hit', death: 'hulk_death' },
 }
-const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship', hell: 'hell', city: 'city' }
+const BACKGROUND: Record<LevelId, Sound> = { dungeon: 'ambience', jungle: 'jungle', ship: 'ship', hell: 'hell', city: 'city', hive: 'hive' }
 
 async function main() {
   const canvas = $('view') as HTMLCanvasElement
@@ -140,12 +143,12 @@ async function main() {
         case 'enemyNotice': sfx.play(voice.notice, { ...pos, pitch: 0.14 }); break
         case 'enemyHit': sfx.play(voice.hit, { ...pos, pitch: 0.1 }); break
         case 'enemyDead': sfx.play(voice.death, pos); break
-        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' || at?.kind === 'imp' || at?.kind === 'gorgon' || at?.kind === 'trooper' || at?.kind === 'sergeant' ? undefined : at?.kind === 'arachnid' || at?.kind === 'tank' ? sfx.play('servo', { ...pos, volume: 1.6 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
+        case 'enemyAttack': at?.kind === 'snake' ? sfx.play('snake_hiss', { ...pos, pitch: 0.2, volume: 0.7 }) : at?.kind === 'spitter' || at?.kind === 'imp' || at?.kind === 'gorgon' || at?.kind === 'trooper' || at?.kind === 'sergeant' || at?.kind === 'quill' ? undefined : at?.kind === 'hulk' ? sfx.play('hulk', { ...pos, volume: 0.7, pitch: 0.12 }) : at?.kind === 'arachnid' || at?.kind === 'tank' ? sfx.play('servo', { ...pos, volume: 1.6 }) : sfx.play('swing', { ...pos, delay: 0.22, pitch: 0.1 }); break
         case 'playerHit': sfx.play('hurt'); break
         case 'ventBurst': sfx.play('vent', pos); break
         case 'leap': sfx.play('swing', { ...pos, volume: 1.3 }); break
-        case 'spit': sfx.play(at?.kind === 'imp' ? 'imp_throw' : at?.kind === 'arachnid' ? 'plasma' : at?.kind === 'gorgon' ? 'arrows' : at && at.kind in TUNING.guns ? 'rifle' : 'spit', { ...pos, pitch: 0.12 }); break
-        case 'acidHit': if (ev.shot === 'bullet') { sfx.play('bone_hit', { ...pos, volume: 0.15, pitch: 0.25 }); break } if (ev.shot === 'shell') { sfx.play('explosion', { ...pos, pitch: 0.12 }); break } if (ev.shot === 'arrow') { sfx.play('bone_hit', { ...pos, volume: 0.3, pitch: 0.2 }); break } ev.shot === 'acid' ? sfx.play('acid', { ...pos, pitch: 0.12 }) : sfx.play('explosion', { ...pos, pitch: 0.2, volume: ev.shot === 'fire' ? 0.4 : 0.15 }); break
+        case 'spit': sfx.play(at?.kind === 'imp' ? 'imp_throw' : at?.kind === 'arachnid' ? 'plasma' : at?.kind === 'gorgon' ? 'arrows' : at?.kind === 'quill' ? 'spines' : at && at.kind in TUNING.guns ? 'rifle' : 'spit', { ...pos, pitch: 0.12 }); break
+        case 'acidHit': if (ev.shot === 'bullet') { sfx.play('bone_hit', { ...pos, volume: 0.15, pitch: 0.25 }); break } if (ev.shot === 'shell') { sfx.play('explosion', { ...pos, pitch: 0.12 }); break } if (ev.shot === 'arrow' || ev.shot === 'spine') { sfx.play('bone_hit', { ...pos, volume: 0.3, pitch: 0.2 }); break } ev.shot === 'acid' ? sfx.play('acid', { ...pos, pitch: 0.12 }) : sfx.play('explosion', { ...pos, pitch: 0.2, volume: ev.shot === 'fire' ? 0.4 : 0.15 }); break
         case 'bossShield': sfx.play('shield_hit', { ...pos, volume: ev.broken ? 1.5 : 0.6, pitch: 0.12 }); break
         case 'stomp': sfx.play('meteor_hit', { ...pos, volume: 0.45 }); break
         case 'doorOpen': sfx.play('door_burst', pos); break
@@ -154,9 +157,11 @@ async function main() {
         case 'bossWake': sfx.play('tank_wake', { ...pos, pitch: 0 }); break
         case 'aim': sfx.play('lock', { ...pos, pitch: 0 }); break
         case 'shell': sfx.play('cannon', { ...pos, pitch: 0.08 }); break
-        case 'sourceWake': sfx.play('source_wake', pos); break
-        case 'sourceHit': sfx.play('chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
-        case 'sourceBreak': sfx.play('source_break', pos); break
+        case 'eggLand': sfx.play('egg_land', { ...pos, pitch: 0.12 }); break
+        case 'eggBurst': sfx.play('egg_burst', { ...pos, pitch: 0.1 }); break
+        case 'sourceWake': sfx.play(world.level.eggs ? 'nest' : 'source_wake', pos); break
+        case 'sourceHit': sfx.play(world.level.eggs ? 'xeno_hit' : 'chest_break', { ...pos, volume: 0.35, pitch: 0.2 }); break
+        case 'sourceBreak': sfx.play('source_break', pos); if (world.level.eggs) sfx.play('egg_burst', pos); break
         case 'ambush': sfx.play('ambush', { pitch: 0.08 }); break
         case 'spawn': if (world.level.id === 'hell') sfx.play('spawn', { ...pos, pitch: 0.12 }); break
         case 'playerDead': sfx.play('defeat', { pitch: 0 }); break
@@ -245,8 +250,8 @@ async function main() {
         case 'gateSeen': hud.toast(e.last ? 'Портал: войдите, чтобы пойти на новый круг со всеми вещами' : 'Портал ведёт на следующий уровень. Награду дают только за полную зачистку', 4000); break
         case 'gateOpen': hud.toast('Ворота открываются'); break
         case 'bossWake': hud.toast('Боевой робот проснулся! От красного луча уходите телепортом', 3500); break
-        case 'sourceWake': hud.toast('Источник пробудился! Разрушьте его'); break
-        case 'sourceBreak': hud.toast('Источник разрушен: подойдите и улучшите заклинание'); break
+        case 'sourceWake': hud.toast(world.level.eggs ? 'Гнездо проснулось! Уничтожьте его, пока оно не закидало всё яйцами' : 'Источник пробудился! Разрушьте его'); break
+        case 'sourceBreak': hud.toast(world.level.eggs ? 'Гнездо уничтожено, под ним обелиск: подойдите и улучшите заклинание' : 'Источник разрушен: подойдите и улучшите заклинание'); break
         case 'obelisk': openObelisk(e.index); break
         case 'upgrade': hud.toast(`${spellName(e.spell)}: уровень ${world.player.levels[e.spell]}`); break
         // Если открылось знакомство с заклинанием, карточка подождёт, пока его закроют.

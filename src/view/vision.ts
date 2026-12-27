@@ -78,7 +78,7 @@ class LightFan extends Fan {
   }
 
   place(l: LightSpec, grid: Grid) {
-    this.set(l.x, l.z, grid.visibility(l.x, l.z, LIGHT_PEN))
+    this.set(l.x, l.z, grid.visibility(l.x, l.z, LIGHT_PEN, l.radius + 2))
     this.shade(l, 1)
   }
 
@@ -179,8 +179,8 @@ export class VisionMap {
   }
 
   update(renderer: THREE.WebGLRenderer, eyeX: number, eyeZ: number, time: number, lights: LightSpec[]) {
-    this.wide.set(eyeX, eyeZ, this.grid.visibility(eyeX, eyeZ, SIGHT_PEN))
-    this.exact.set(eyeX, eyeZ, this.grid.visibility(eyeX, eyeZ))
+    this.wide.set(eyeX, eyeZ, this.grid.visibility(eyeX, eyeZ, SIGHT_PEN, this.sightRadius + 4))
+    this.exact.set(eyeX, eyeZ, this.grid.visibility(eyeX, eyeZ, 0, this.sightRadius + 4))
     for (const f of [this.wide, this.exact]) {
       f.mesh.material.uniforms.uEye.value.set(eyeX, eyeZ)
       f.mesh.material.uniforms.uRadius.value = this.sightRadius

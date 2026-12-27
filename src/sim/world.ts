@@ -4,6 +4,7 @@ import { FIRST_LEVELS, LEARNED, MAX_LEVEL, SPELLS, SPELL_IDS, foundBy, spellsAt,
 import { buildShip } from './ship.ts'
 import { buildHell } from './hell.ts'
 import { buildCity } from './city.ts'
+import { buildHive } from './hive.ts'
 import { BOSSES, LEVELS, buildDungeon, type Collider, type EnemyKind, type Level, type LevelId, type Reward } from './level.ts'
 
 /** Все числа баланса в одном месте. */
@@ -26,7 +27,7 @@ export const TUNING = {
   puddle: { slow: 0.5 },
   loot: { chestHp: 45, chestRadius: 0.8, appear: 0.7, magnet: 5, pickup: 0.95 },
   /** Что даёт одна сфера: доля к силе фаербола, единицы к запасу маны, доля к скорости её восстановления, единицы к здоровью. */
-  orb: { fire: 0.02, mana: 5, regen: 0.02, life: 10 },
+  orb: { fire: 0.02, mana: 3, regen: 0.02, life: 10 },
   /** Обелиск открывается, если calm секунд рядом (ближе danger) никто не нападает. */
   obelisk: { range: 3.4, spring: 4.2, calm: 0.5, danger: 20 },
   /** Когда врагов почти не осталось, последние сами идут к герою: искать их по всей карте скучно. */
@@ -88,7 +89,7 @@ export const TUNING = {
       hp: 2600, radius: 1.05, walk: 2, run: 8, sight: 26, react: 0.35, forget: 14, alertRadius: 13,
       range: 3, windup: 0.5, recover: 0.8, reach: 3.7, damage: 36, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
     },
-    // Горгона: издалека выпускает по три стрелы сразу; damage — одна стрела. Разлёт — в TUNING.gorgon.
+    // Горгона: издалека выпускает по три стрелы сразу; damage — одна стрела. Разлёт — в TUNING.fans.
     gorgon: {
       hp: 6600, radius: 1.1, walk: 1.8, run: 6, sight: 26, react: 0.4, forget: 14, alertRadius: 13,
       range: 21, windup: 0.75, recover: 1.2, reach: 0, damage: 41.6, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
@@ -113,6 +114,21 @@ export const TUNING = {
       hp: 9000, radius: 2.2, walk: 2.4, run: 3.6, sight: 60, react: 0, forget: 0, alertRadius: 0,
       range: 60, windup: 1.5, recover: 1.1, reach: 5, damage: 84, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
     },
+    // Улей. Грызун: крошечный и самый быстрый в толпе, берёт числом.
+    gnawer: {
+      hp: 60, radius: 0.36, walk: 2.4, run: 8.7, sight: 23, react: 0.12, forget: 8, alertRadius: 11,
+      range: 1.45, windup: 0.24, recover: 0.42, reach: 1.9, damage: 14, stagger: 0.12, push: 0.6, loot: false, poise: false, poison: 0,
+    },
+    // Шипострел: живучий, раны затягиваются (TUNING.regrow); damage — один шип из веера (TUNING.fans).
+    quill: {
+      hp: 492, radius: 0.68, walk: 1.9, run: 6.2, sight: 26, react: 0.3, forget: 10, alertRadius: 12,
+      range: 18, windup: 0.5, recover: 1.1, reach: 0, damage: 36, stagger: 0.06, push: 0.15, loot: true, poise: true, poison: 0,
+    },
+    // Громила, мини-босс: издалека швыряет яйца, вблизи бьёт о землю (damage). Повадки — в TUNING.hulk.
+    hulk: {
+      hp: 5000, radius: 1.7, walk: 1.6, run: 4.8, sight: 27, react: 0.15, forget: 14, alertRadius: 13,
+      range: 27, windup: 0.75, recover: 0.8, reach: 4.4, damage: 70, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
+    },
     // Источник: стоит на месте. Числа — в TUNING.source.
     source: {
       hp: 2400, radius: 1.35, walk: 0, run: 0, sight: 0, react: 0, forget: 0, alertRadius: 0,
@@ -135,7 +151,7 @@ export const TUNING = {
     turret: { shots: 8, every: 0.1, turn: 2, spread: 0.05 },
   },
   /** Силовые поля врагов: сколько держат, через сколько секунд покоя восстанавливаются и как быстро. */
-  fields: { sergeant: { shield: 360, calm: 5, refill: 60 } },
+  fields: { sergeant: { shield: 250, calm: 5, refill: 60 } },
   bullet: { speed: 24, radius: 0.24, life: 1.2, lead: 0, close: 9 },
   /** Снаряд танка: blast — радиус взрыва, внутри него достаётся доля splash от прямого попадания. */
   shell: { speed: 72, radius: 0.4, life: 1.2, lead: 0.95, close: 0, blast: 2.4, splash: 0.45 },
@@ -150,8 +166,20 @@ export const TUNING = {
   barracks: { first: 5, every: 3.5, squad: 8, sergeants: 2, brood: 32 },
   /** Ворота: с какого расстояния открываются и сколько секунд разъезжаются. */
   barrier: { range: 3.4, slide: 1.1 },
-  /** Горгона стреляет сразу arrows стрелами, между соседними — угол spread. */
-  gorgon: { arrows: 3, spread: 0.15 },
+  /** Веер: сразу count снарядов в разные стороны, между соседними — угол spread. */
+  fans: { gorgon: { shot: 'arrow', count: 3, spread: 0.15 }, quill: { shot: 'spine', count: 3, spread: 0.21 } } as const,
+  spine: { speed: 20, radius: 0.26, life: 1.4, lead: 0, close: 8 },
+  /** Какую долю здоровья враг медленно возвращает себе каждую секунду. */
+  regrow: { quill: 0.015, hulk: 0.006 } as Partial<Record<EnemyKind, number>>,
+  /**
+   * Яйцо летит flight секунд, лежит fuse секунд и взрывается: ранит героя ближе blast, а из него вылезает brood грызунов, по spill за шаг.
+   * swarm — больше стольких вылупившихся на поле новых яиц не бросают.
+   */
+  egg: { flight: [0.75, 1.25], fuse: 2, brood: 20, spill: 4, blast: 3.2, damage: 55, swarm: 160 },
+  /** Громила бросает яйцо раз в every секунд, пока живых из его яиц меньше brood; miss — насколько он промахивается. Пока видит героя, с места не сходит. */
+  hulk: { every: 3.5, brood: 60, miss: 2.2 },
+  /** Гнездо просыпается, когда герой ближе wake: сразу first яиц вокруг себя, потом по одному раз в every секунд, пока живых меньше brood. */
+  nest: { hp: 4800, wake: 17, first: 3, every: 3, brood: 60, min: 4.5, max: 10.5 },
   /** Прыжок большого ксеноморфа: windup — сколько он приседает, предупреждая. */
   brute: { leap: { min: 4, max: 12, windup: 0.55, speed: 19, cooldown: 3.5, reach: 2.9 } },
   /** Сколько обычных сфер остаётся от мини-босса; к ним всегда добавляется одна сфера здоровья. */
@@ -214,9 +242,13 @@ export interface Enemy extends Body {
   span: number
   /** Силовое поле мини-босса и сколько секунд его не ранили. */
   shield: number; sinceHurt: number
-  /** Номер источника: у самого источника и у тех, кого он породил; у остальных -1. */
+  /** Номер источника: у самого источника и у тех, кого он породил; у вылупившихся из яиц громилы — BROOD + его номер; у остальных -1. */
   spring: number
 }
+/** Сторона квадрата, по которым раскладывается толпа, чтобы искать соседей. */
+const CROWD = 5
+/** С этого числа начинаются номера выводков, которые принадлежат громилам, а не гнёздам. */
+const BROOD = 1000
 /** Мини-боссы и источники: метеор их не убивает, а толпа и взрывы не сдвигают. */
 export const boss = (kind: EnemyKind) => BOSSES.includes(kind)
 export const heavy = (kind: EnemyKind) => boss(kind) || kind === 'source' || kind === 'turret'
@@ -224,11 +256,13 @@ export const heavy = (kind: EnemyKind) => boss(kind) || kind === 'source' || kin
 const counted = (e: Enemy) => e.kind !== 'source' && e.kind !== 'turret'
 /** Силовое поле врага этого вида, если оно ему положено. */
 export const fieldOf = (kind: EnemyKind): { shield: number; calm: number; refill: number } | null => kind === 'arachnid' ? TUNING.arachnid : kind === 'sergeant' ? TUNING.fields.sergeant : null
-export type Shot = 'acid' | 'fire' | 'plasma' | 'arrow' | 'bullet' | 'shell'
-export const SHOTS = { arrow: TUNING.arrow, acid: TUNING.acid, fire: TUNING.impFire, plasma: TUNING.plasma, bullet: TUNING.bullet, shell: TUNING.shell }
+export type Shot = 'acid' | 'fire' | 'plasma' | 'arrow' | 'bullet' | 'shell' | 'spine'
+export const SHOTS = { spine: TUNING.spine, arrow: TUNING.arrow, acid: TUNING.acid, fire: TUNING.impFire, plasma: TUNING.plasma, bullet: TUNING.bullet, shell: TUNING.shell }
 /** Врага нет на поле: он мёртв или ещё сидит в шахте. */
 export const absent = (e: Enemy) => e.state === 'dead' || e.state === 'hidden'
 export interface Spit { id: number; shot: Shot; damage: number; poison: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number }
+/** Яйцо летит из (fromX, fromZ) в (x, z) за flight секунд. left — сколько грызунов ещё не вылезло, -1 — не взорвалось; owner — чей это выводок. */
+export interface Egg { id: number; x: number; z: number; fromX: number; fromZ: number; t: number; flight: number; left: number; owner: number }
 export interface Fireball { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number; damage: number; splash: number; splashRadius: number }
 /** t — сколько гидра уже живёт, wait — сколько осталось до выстрела, rot — куда смотрят головы. */
 export interface Hydra { id: number; x: number; z: number; t: number; wait: number; rot: number }
@@ -258,6 +292,8 @@ export type GameEvent =
   /** Поле мини-босса приняло удар; dx, dz — откуда он пришёл. */
   | { type: 'bossShield'; id: number; broken: boolean; dx: number; dz: number }
   | { type: 'stomp'; id: number; x: number; z: number }
+  /** Яйцо упало; взорвалось. */
+  | { type: 'eggLand' | 'eggBurst'; x: number; z: number }
   /** Источник: проснулся, породил врага id, разрушен. bury — тело порождённого врага убрано с поля. */
   | { type: 'sourceWake' | 'sourceHit' | 'sourceBreak'; id: number }
   | { type: 'spawn' | 'bury'; id: number }
@@ -315,13 +351,13 @@ function byPlace(list: Collider[]) {
   return map
 }
 
-const BUILD: Record<LevelId, () => Level> = { dungeon: buildDungeon, jungle: buildJungle, ship: buildShip, hell: buildHell, city: buildCity }
+const BUILD: Record<LevelId, () => Level> = { dungeon: buildDungeon, jungle: buildJungle, ship: buildShip, hell: buildHell, city: buildCity, hive: buildHive }
 
-/** Уровни сложности: во сколько раз больше здоровья у врагов и во сколько раз больнее они бьют. */
+/** Уровни сложности: во сколько раз больше здоровья у врагов (hp), крепче их силовые поля (shield) и больнее они бьют (damage). */
 export const DIFFICULTY = {
-  easy: { name: 'Маменькин сосунок', hp: 0.65, damage: 0.65 },
-  normal: { name: 'Уверенный пользователь Microsoft Word', hp: 1, damage: 1 },
-  hard: { name: 'Не стыдно поздороваться за руку', hp: 1.25, damage: 1.25 },
+  easy: { name: 'Маменькин сосунок', hp: 0.5, shield: 0.5, damage: 0.5 },
+  normal: { name: 'Уверенный пользователь Microsoft Word', hp: 1, shield: 1, damage: 1 },
+  hard: { name: 'Не стыдно поздороваться за руку', hp: 1.25, shield: 1, damage: 1.25 },
 }
 export type Difficulty = keyof typeof DIFFICULTY
 
@@ -335,6 +371,7 @@ export class World {
   hydras: Hydra[] = []
   globes: Globe[] = []
   spits: Spit[] = []
+  eggs: Egg[] = []
   /** Выбитые решётки вентиляции. */
   openVents: boolean[]
   chests: Chest[] = []
@@ -432,8 +469,10 @@ export class World {
       due.upgrades += l.obelisks.length + l.springs.length
       due.orbs += l.chests.length + Math.round(l.ambushes.length * TUNING.ambush.count * TUNING.ambush.big)
       for (const { kind } of l.enemies) {
-        if (boss(kind)) { due.life++; due.orbs += TUNING.bossOrbs } else if (TUNING.enemies[kind].loot) due.orbs++
+        if (boss(kind)) { due.life++; due.orbs += TUNING.bossOrbs } else if (kind === 'turret' || kind === 'sergeant') due.orbs += 2
+        else if (TUNING.enemies[kind].loot) due.orbs++
       }
+      due.orbs += (l.doors ?? []).filter((d) => !d.arena).length * TUNING.door.sergeants * 2
       if (l.reward && this.take(l.reward)) changed = true
       if (l.teaches && !p.levels[l.teaches]) { p.levels[l.teaches] = 1; changed = true }
     }
@@ -509,13 +548,16 @@ export class World {
   }
 
   /** Полное здоровье врага на выбранной сложности. */
-  fullHp(kind: EnemyKind) { return TUNING.enemies[kind].hp * DIFFICULTY[this.difficulty].hp }
+  fullHp(kind: EnemyKind) { return (kind === 'source' && this.level.eggs ? TUNING.nest.hp : TUNING.enemies[kind].hp) * DIFFICULTY[this.difficulty].hp }
+
+  /** Полное силовое поле врага на выбранной сложности; 0 — поля нет. */
+  fullShield(kind: EnemyKind) { return (fieldOf(kind)?.shield ?? 0) * DIFFICULTY[this.difficulty].shield }
 
   private make(kind: EnemyKind, x: number, z: number, vent = -1): Enemy {
     return {
       id: this.nextId++, kind, burn: 0, shock: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: this.fullHp(kind),
       state: vent >= 0 || kind === 'turret' ? 'hidden' : kind === 'tank' ? 'dormant' : kind === 'xeno' ? 'lurk' : 'idle', timer: 1 + this.rand() * 4, vent, awake: false, wait: this.rand() * 0.9, path: [], leapCd: 0, span: 1, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
-      shield: fieldOf(kind)?.shield ?? 0, sinceHurt: 99, spring: -1,
+      shield: this.fullShield(kind), sinceHurt: 99, spring: -1,
     }
   }
 
@@ -564,6 +606,7 @@ export class World {
     this.bury()
     this.separate()
     this.stepSpits(dt)
+    this.stepEggs(dt)
     this.stepHydras(dt)
     this.stepFireballs(dt)
     this.stepGlobes(dt)
@@ -574,7 +617,7 @@ export class World {
     this.stepPortal(dt)
     this.stepObelisks(dt)
     if ((this.exploreClock -= dt) <= 0) { this.exploreClock = TUNING.explore.every; this.explore() }
-    if (!this.won && !this.player.dead && this.alive === 0 && !this.sources.length) {
+    if (!this.won && !this.player.dead && this.alive === 0 && !this.sources.length && !this.eggs.length) {
       this.won = true
       this.events.push({ type: 'win' })
       const { reward: item = null, teaches = null } = this.level, p = this.player
@@ -1208,10 +1251,12 @@ export class World {
     e.burn = Math.max(0, e.burn - dt)
     e.shock = Math.max(0, e.shock - dt)
     if (e.kind === 'source') { this.stepSource(e); return }
+    const grow = TUNING.regrow[e.kind], full = this.fullHp(e.kind)
+    if (grow && e.state !== 'dead' && e.hp < full) e.hp = Math.min(full, e.hp + full * grow * dt)
     const field = fieldOf(e.kind)
     if (field && e.state !== 'dead') {
       e.sinceHurt += dt
-      if (e.sinceHurt > field.calm) e.shield = Math.min(field.shield, e.shield + field.refill * dt)
+      if (e.sinceHurt > field.calm) e.shield = Math.min(this.fullShield(e.kind), e.shield + field.refill * dt)
     }
     if (e.kind === 'turret') { this.stepTurret(e, dt); return }
     if (e.kind === 'tank') { this.stepTank(e, dt); return }
@@ -1250,6 +1295,8 @@ export class World {
         if (p.dead) { this.calm(e); break }
         e.unseen = sees || this.hunting ? 0 : e.unseen + dt
         if (e.unseen > T.forget) { this.calm(e); break }
+        // Громила к герою, которого видит, не идёт: бросает яйцо или ждёт, пока созреет следующее. Бьёт, только если подошли к нему.
+        if (e.kind === 'hulk' && sees && dist > T.reach - 0.4 && !this.canThrow(e)) { face = heading(dx, dz); break }
         if (sees && dist < T.range) {
           e.state = 'windup'; e.timer = T.windup
           this.events.push({ type: 'enemyAttack', id: e.id })
@@ -1267,7 +1314,17 @@ export class World {
           const close = dist < T.reach
           if (e.kind === 'spitter') { if (!p.dead) this.spit(e) }
           else if (e.kind === 'imp' && !close) { if (!p.dead) this.spit(e) }
-          else if (e.kind === 'gorgon') { if (!p.dead) this.volley(e) }
+          else if (e.kind === 'gorgon' || e.kind === 'quill') { if (!p.dead) this.volley(e, TUNING.fans[e.kind]) }
+          else if (e.kind === 'hulk') {
+            if (close) {
+              this.events.push({ type: 'stomp', id: e.id, x: e.x, z: e.z })
+              if (sees) this.hurtPlayer(T.damage, 0, e)
+            } else if (!p.dead && this.canThrow(e)) {
+              const H = TUNING.hulk, a = this.rand() * Math.PI * 2, r = this.rand() * H.miss
+              e.leapCd = H.every
+              this.throwEgg(e, BROOD + e.id, p.x + p.vx * 0.5 + Math.sin(a) * r, p.z + p.vz * 0.5 + Math.cos(a) * r)
+            }
+          }
           else if (e.kind === 'trooper' || e.kind === 'sergeant') this.openFire(e)
           else if (e.kind === 'arachnid') {
             if (!close) { e.state = 'burst'; e.timer = TUNING.arachnid.burst; e.wait = 0; break }
@@ -1298,8 +1355,8 @@ export class World {
       case 'stagger':
         if (e.timer <= 0) e.state = 'chase'
         // Бес между бросками мечется из стороны в сторону, арахнид надвигается.
-        else if (e.state === 'recover' && !p.dead && (e.kind === 'imp' || e.kind === 'arachnid' || e.kind === 'gorgon')) {
-          const near = dist < (e.kind === 'imp' ? TUNING.impFire : e.kind === 'gorgon' ? TUNING.arrow : TUNING.plasma).close, side = (e.id % 2 ? 1 : -1) * (e.timer > T.recover / 2 ? 1 : -1)
+        else if (e.state === 'recover' && !p.dead && (e.kind === 'imp' || e.kind === 'arachnid' || e.kind === 'gorgon' || e.kind === 'quill')) {
+          const near = dist < (e.kind === 'imp' ? TUNING.impFire : e.kind === 'gorgon' ? TUNING.arrow : e.kind === 'quill' ? TUNING.spine : TUNING.plasma).close, side = (e.id % 2 ? 1 : -1) * (e.timer > T.recover / 2 ? 1 : -1)
           const dir = near && dist > 0.1 ? { x: (dz / dist) * side, z: (-dx / dist) * side } : this.steer(e), v = T.run * (e.kind === 'imp' ? 0.85 : 0.6)
           mx = dir.x * v; mz = dir.z * v
           face = heading(dx, dz)
@@ -1506,6 +1563,7 @@ export class World {
     const S = TUNING.source, p = this.player
     e.burn = e.shock = 0
     if (p.dead || e.state === 'dead') return
+    if (this.level.eggs) { this.stepNest(e); return }
     if (e.state === 'dormant') {
       const r = this.level.springs[e.spring].room
       if (p.x > r.x * CELL && p.x < (r.x + r.w) * CELL && p.z > r.z * CELL && p.z < (r.z + r.h) * CELL) this.wake(e)
@@ -1516,11 +1574,84 @@ export class World {
     if (this.enemies.reduce((n, o) => n + (o.spring === e.spring && o !== e && o.state !== 'dead' ? 1 : 0), 0) < S.brood) for (let i = 0; i < S.batch; i++) this.breed(e)
   }
 
+  /** Сколько живых и ещё не вылупившихся в этом выводке; без номера — во всех сразу. */
+  private brood(owner?: number) {
+    const mine = (n: number) => (owner === undefined ? n >= 0 : n === owner)
+    return this.enemies.reduce((n, e) => n + (e.kind === 'gnawer' && e.state !== 'dead' && mine(e.spring) ? 1 : 0), 0) + this.eggs.reduce((n, g) => n + (mine(g.owner) ? (g.left < 0 ? TUNING.egg.brood : g.left) : 0), 0)
+  }
+
+  private canThrow(e: Enemy) { return e.leapCd <= 0 && this.brood(BROOD + e.id) < TUNING.hulk.brood && this.brood() < TUNING.egg.swarm }
+
+  /** Яйцо летит к точке (x, z); если там стена или растение — в ближайшее свободное место, видное бросающему. */
+  private throwEgg(e: Enemy, owner: number, x: number, z: number) {
+    const [quick, slow] = TUNING.egg.flight
+    for (let i = 0; i < 40; i++) {
+      const r = i * 0.12, tx = x + Math.sin(i * 2.4) * r, tz = z + Math.cos(i * 2.4) * r
+      if (![[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].every(([a, b]) => !this.blocked[this.cellOf(tx + a, tz + b)]) || !this.level.grid.lineOfSight(e.x, e.z, tx, tz)) continue
+      const flight = Math.min(slow, quick + Math.hypot(tx - e.x, tz - e.z) * 0.02)
+      this.eggs.push({ id: this.nextId++, x: tx, z: tz, fromX: e.x, fromZ: e.z, t: 0, flight, left: -1, owner })
+      this.events.push({ type: 'spit', id: e.id })
+      return
+    }
+  }
+
+  private stepEggs(dt: number) {
+    const G = TUNING.egg, p = this.player
+    this.eggs = this.eggs.filter((g) => {
+      const before = g.t
+      g.t += dt
+      if (before < g.flight && g.t >= g.flight) this.events.push({ type: 'eggLand', x: g.x, z: g.z })
+      if (g.t < g.flight + G.fuse) return true
+      if (g.left < 0) {
+        g.left = G.brood
+        this.events.push({ type: 'eggBurst', x: g.x, z: g.z })
+        if (Math.hypot(p.x - g.x, p.z - g.z) < G.blast && this.level.grid.lineOfSight(g.x, g.z, p.x, p.z)) this.hurtPlayer(G.damage, 0, g)
+      }
+      for (let i = 0; i < G.spill && g.left > 0; i++) this.hatch(g, --g.left)
+      return g.left > 0
+    })
+  }
+
+  /** Грызун номер n вылетает из яйца в свою сторону и бросается на героя. */
+  private hatch(g: Egg, n: number) {
+    const a = n * 2.4 + this.rand() * 0.4
+    let r = 0.5 + Math.sqrt(n) * 0.42
+    while (r > 0 && (this.blocked[this.cellOf(g.x + Math.sin(a) * r, g.z + Math.cos(a) * r)] || !this.level.grid.lineOfSight(g.x, g.z, g.x + Math.sin(a) * r, g.z + Math.cos(a) * r))) r -= 0.4
+    // Совсем нет места — вылезает на месте самого яйца: оно всегда лежит на свободном.
+    const k = Math.max(0, r), e = this.make('gnawer', g.x + Math.sin(a) * k, g.z + Math.cos(a) * k)
+    Object.assign(e, { state: 'sortie', timer: 0.15 + this.rand() * 0.2, rot: a, tx: Math.sin(a), tz: Math.cos(a), awake: true, spring: g.owner })
+    this.enemies.push(e)
+    this.events.push({ type: 'spawn', id: e.id })
+  }
+
+  /** Гнездо спит, пока герой далеко, а потом раскидывает вокруг себя яйца. */
+  private stepNest(e: Enemy) {
+    const N = TUNING.nest, p = this.player
+    if (e.state === 'dormant') {
+      if (Math.hypot(p.x - e.x, p.z - e.z) < N.wake && this.level.grid.lineOfSight(p.x, p.z, e.x, e.z)) this.wake(e)
+      return
+    }
+    if (e.timer > 0) return
+    e.timer = N.every
+    if (this.brood(e.spring) < N.brood && this.brood() < TUNING.egg.swarm) this.fling(e)
+  }
+
+  private fling(e: Enemy, a = this.rand() * Math.PI * 2) {
+    const N = TUNING.nest, r = N.min + this.rand() * (N.max - N.min)
+    this.throwEgg(e, e.spring, e.x + Math.sin(a) * r, e.z + Math.cos(a) * r)
+  }
+
   private wake(e: Enemy) {
     if (e.state !== 'dormant') return
     e.state = 'active'
     e.timer = TUNING.source.every * 2
     this.events.push({ type: 'sourceWake', id: e.id })
+    if (this.level.eggs) {
+      const a = this.rand() * 6
+      e.timer = TUNING.nest.every
+      for (let i = 0; i < TUNING.nest.first; i++) this.fling(e, a + (i / TUNING.nest.first) * Math.PI * 2)
+      return
+    }
     for (let i = 0; i < TUNING.source.first; i++) this.breed(e)
   }
 
@@ -1575,11 +1706,11 @@ export class World {
   /** Раненый зверь бросается в открытую. */
   private rouse(e: Enemy) { e.awake = true; e.state = 'chase' }
 
-  /** Веер стрел: средняя летит в героя, остальные — по сторонам; на бегу вбок от него можно уйти. */
-  private volley(e: Enemy) {
-    const G = TUNING.gorgon, A = TUNING.arrow, p = this.player, t = (Math.hypot(p.x - e.x, p.z - e.z) / A.speed) * A.lead
+  /** Веер стрел или шипов: средняя летит в героя, остальные — по сторонам; на бегу вбок от него можно уйти. */
+  private volley(e: Enemy, F: { shot: Shot; count: number; spread: number }) {
+    const A = SHOTS[F.shot], p = this.player, t = (Math.hypot(p.x - e.x, p.z - e.z) / A.speed) * A.lead
     const aim = heading(p.x + p.vx * t - e.x, p.z + p.vz * t - e.z)
-    for (let i = 0; i < G.arrows; i++) this.shoot(e, 'arrow', aim + (i - (G.arrows - 1) / 2) * G.spread)
+    for (let i = 0; i < F.count; i++) this.shoot(e, F.shot, aim + (i - (F.count - 1) / 2) * F.spread)
     this.events.push({ type: 'spit', id: e.id })
   }
 
@@ -1799,7 +1930,7 @@ export class World {
     if (!this.walkable(e, p.x, p.z)) {
       const cx = Math.floor(e.x / CELL), cz = Math.floor(e.z / CELL)
       let best = this.flow[cz * w + cx]
-      if (best < 0) best = 1 << 30
+      if (best < 0) return this.escape(e, cx, cz)
       for (let j = -1; j <= 1; j++) {
         for (let i = -1; i <= 1; i++) {
           if (!i && !j) continue
@@ -1813,7 +1944,30 @@ export class World {
       }
     }
     const dx = tx - e.x, dz = tz - e.z, d = Math.hypot(dx, dz)
-    return d < 0.05 ? { x: 0, z: 0 } : { x: dx / d, z: dz / d }
+    return d < 0.05 ? { x: 0, z: 0 } : this.skirt(e, dx / d, dz / d)
+  }
+
+  /** Толпа вдавила врага в клетку, занятую преградой: он обходит преграду и выбирается к ближайшей свободной клетке. */
+  private escape(e: Enemy, cx: number, cz: number): { x: number; z: number } {
+    let x = 0, z = 0, near = Infinity
+    for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) {
+      if (this.flowAt(cx + i, cz + j) < 0) continue
+      const dx = (cx + i + 0.5) * CELL - e.x, dz = (cz + j + 0.5) * CELL - e.z, d = Math.hypot(dx, dz)
+      if (d < near && this.level.grid.lineOfSight(e.x, e.z, e.x + dx, e.z + dz)) { near = d; x = dx / d; z = dz / d }
+    }
+    return this.skirt(e, x, z)
+  }
+
+  /** Направление (x, z), а если враг упёрся в преграду лбом — вдоль неё, время от времени меняя сторону. */
+  private skirt(e: Enemy, x: number, z: number): { x: number; z: number } {
+    const r = TUNING.enemies[e.kind].radius + 0.1
+    for (const c of this.bins.get(Math.floor(e.x / BIN) * 1000 + Math.floor(e.z / BIN)) ?? []) {
+      const nx = e.x - c.x, nz = e.z - c.z, d = Math.hypot(nx, nz)
+      if (d > c.r + r || nx * x + nz * z > -0.85 * d) continue
+      const side = Math.floor(this.time / 1.5 + e.id) % 2 ? 1 : -1
+      return { x: (-nz / d) * side, z: (nx / d) * side }
+    }
+    return { x, z }
   }
 
   private flowAt(cx: number, cz: number): number {
@@ -1840,16 +1994,20 @@ export class World {
     }
   }
 
+  /** Враги не стоят друг в друге. */
   private separate() {
-    const list = this.enemies
+    // Сравниваем каждого только с теми, кто в соседних квадратах: квадрат больше самой крупной пары.
+    const list = this.enemies.filter((e) => !absent(e)), squares = new Map<number, number[]>(), square = (x: number, z: number) => Math.floor(x / CROWD) * 1000 + Math.floor(z / CROWD)
+    list.forEach((e, i) => { const k = square(e.x, e.z), s = squares.get(k); if (s) s.push(i); else squares.set(k, [i]) })
     for (let i = 0; i < list.length; i++) {
       const a = list[i]
       // Источник и турель — просто преграды, их никто не сдвинет.
-      if (absent(a) || a.kind === 'source' || a.kind === 'turret') continue
-      const r = TUNING.enemies[a.kind].radius
-      for (let j = i + 1; j < list.length; j++) {
+      if (a.kind === 'source' || a.kind === 'turret') continue
+      const r = TUNING.enemies[a.kind].radius, home = square(a.x, a.z)
+      for (let n = 0; n < 9; n++) for (const j of squares.get(home + (((n / 3) | 0) - 1) * 1000 + (n % 3) - 1) ?? []) {
+        if (j <= i) continue
         const b = list[j]
-        if (absent(b) || b.kind === 'source') continue
+        if (b.kind === 'source') continue
         if (b.kind === 'turret') { this.pushOut(a, b, r + TUNING.enemies.turret.radius); continue }
         this.push(a, b, r + TUNING.enemies[b.kind].radius + 0.15, boss(a.kind) ? (boss(b.kind) ? 0.5 : 0.05) : boss(b.kind) ? 0.95 : 0.5)
       }
@@ -1857,7 +2015,7 @@ export class World {
       this.collide(a, r)
       this.keepOut(a)
     }
-    for (const t of list) if (t.kind === 'turret' && !absent(t)) this.pushOut(this.player, t, TUNING.player.radius + TUNING.enemies.turret.radius)
+    for (const t of list) if (t.kind === 'turret') this.pushOut(this.player, t, TUNING.player.radius + TUNING.enemies.turret.radius)
     this.collide(this.player, TUNING.player.radius)
     this.keepOut(this.player)
   }

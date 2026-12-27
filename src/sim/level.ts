@@ -1,11 +1,10 @@
 import { CELL, Grid } from './grid.ts'
 import { crowd, guard, reachable, rng } from './crowd.ts'
 
-export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'brute' | 'gorgon' | 'source' | 'trooper' | 'sergeant' | 'turret' | 'tank'
-export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell' | 'city'
+export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'brute' | 'gorgon' | 'source' | 'trooper' | 'sergeant' | 'turret' | 'tank' | 'gnawer' | 'quill' | 'hulk'
+export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell' | 'city' | 'hive'
 /** Порядок уровней: по нему же их выбирают цифрами. */
-export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell', 'city']
-/** Вещь за зачистку уровня. */
+export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell', 'city', 'hive']
 /** Вещь за полную зачистку. heal — сколько здоровья она возвращает в секунду, field — сколько прочности силового поля, speed — прибавка к скорости бега. */
 export interface Reward { id: 'demon_heart' | 'mage_mantle' | 'swift_boots'; name: string; text: string; heal?: number; field?: number; speed?: number }
 /** rot — светильник висит на стене и смотрит в эту сторону; blink — аварийный, мигает; broken — неисправный, судорожно вспыхивает; intensity 0 — перегорел. */
@@ -26,6 +25,8 @@ export interface Level {
   /** Подарок за полную зачистку: вещь или новое заклинание. У последнего уровня его нет. */
   reward?: Reward
   teaches?: 'hydra'
+  /** Источники здесь — гнёзда: они не рождают врагов сами, а вышвыривают яйца. */
+  eggs?: true
   grid: Grid
   rooms: Room[]
   props: Prop[]
@@ -156,7 +157,7 @@ export const rewards = {
 } satisfies Record<Reward['id'], Reward>
 
 /** Мини-боссы: видны их полоски здоровья, метеор их не убивает, а толпа и взрывы не сдвигают. */
-export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon', 'tank']
+export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon', 'tank', 'hulk']
 
 /** Сколько гоблинов стоит вокруг портала сверх обычных стай. */
 const GATE_GOBLINS = 18

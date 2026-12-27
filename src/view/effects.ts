@@ -45,7 +45,7 @@ const STEAM = new THREE.Color(0.32, 0.36, 0.4)
 const METAL = new THREE.Color(0.25, 0.3, 0.38)
 const ACID_LIGHT = new THREE.Color(0.5, 1, 0.15)
 const HELL_LIGHT = new THREE.Color(1, 0.36, 0.12)
-export const SHOT_LIGHT: Record<Shot, THREE.Color> = { acid: ACID_LIGHT, fire: HELL_LIGHT, plasma: new THREE.Color(1, 0.25, 0.8), arrow: new THREE.Color(0.55, 1, 0.25), bullet: new THREE.Color(1, 0.2, 0.14), shell: new THREE.Color(1, 0.42, 0.24) }
+export const SHOT_LIGHT: Record<Shot, THREE.Color> = { acid: ACID_LIGHT, fire: HELL_LIGHT, plasma: new THREE.Color(1, 0.25, 0.8), arrow: new THREE.Color(0.55, 1, 0.25), bullet: new THREE.Color(1, 0.2, 0.14), shell: new THREE.Color(1, 0.42, 0.24), spine: new THREE.Color(0.6, 1, 0.25) }
 const TRACER = new THREE.Color(4, 0.5, 0.32), TRACER_DARK = new THREE.Color(0.4, 0.02, 0.05)
 const BANE = new THREE.Color(1.2, 2.6, 0.4), BANE_DARK = new THREE.Color(0.1, 0.4, 0.04)
 const BLOOD = new THREE.Color(0.32, 0.01, 0.01)
@@ -329,7 +329,7 @@ export class Effects {
     if (shot === 'acid') { this.acidTrail(x, y, z); return }
     if (shot === 'bullet') { if (Math.random() < 0.4) this.emit({ x, y, z, max: 0.12, size: 0.06, from: TRACER, to: TRACER_DARK }); return }
     if (shot === 'shell') { for (let i = 0; i < 4; i++) this.emit({ x: x + (Math.random() - 0.5) * 0.9, y: y + (Math.random() - 0.5) * 0.2, z: z + (Math.random() - 0.5) * 0.9, vy: 0.5, max: 0.35 + Math.random() * 0.25, size: 0.12 + Math.random() * 0.1, from: TRACER, to: STEAM }); return }
-    if (shot === 'arrow') { this.emit({ x, y, z, max: 0.22, size: 0.07, from: BANE, to: BANE_DARK }); return }
+    if (shot === 'arrow' || shot === 'spine') { this.emit({ x, y, z, max: 0.22, size: 0.07, from: BANE, to: BANE_DARK }); return }
     const r = () => (Math.random() - 0.5) * 0.25, fire = shot === 'fire'
     this.emit({ x: x + r(), y: y + r(), z: z + r(), vx: r(), vy: fire ? 0.8 : 0, vz: r(), max: fire ? 0.35 : 0.16, size: fire ? 0.16 : 0.1, from: fire ? HELL : PLASMA, to: fire ? EMBER : PLASMA_DARK })
   }
@@ -338,7 +338,7 @@ export class Effects {
     if (shot === 'acid') { this.acid(x, y, z); return }
     if (shot === 'bullet') { this.sparks(x, y, z, 5, TRACER, 4, TRACER_DARK); return }
     if (shot === 'shell') { this.explode(x, y, z); this.ring(x, z, TUNING.shell.blast, TRACER); this.sparks(x, y, z, 24, TRACER, 9, TRACER_DARK); return }
-    if (shot === 'arrow') { this.sparks(x, y, z, 8, BANE, 4, BANE_DARK); return }
+    if (shot === 'arrow' || shot === 'spine') { this.sparks(x, y, z, 8, BANE, 4, BANE_DARK); return }
     const fire = shot === 'fire'
     this.flashes.push({ x, z, t: 0, power: fire ? 0.35 : 0.2, color: SHOT_LIGHT[shot] })
     this.sparks(x, y, z, fire ? 22 : 9, fire ? HELL : PLASMA, fire ? 6 : 4.5, fire ? EMBER : PLASMA_DARK)
@@ -411,6 +411,22 @@ export class Effects {
       const a = Math.random() * 6.3, v = 4 + Math.random() * 7
       this.emit({ x: x + Math.cos(a) * 1.5, y: 0.2, z: z + Math.sin(a) * 1.5, vx: Math.cos(a) * v, vy: 1 + Math.random() * 5, vz: Math.sin(a) * v, max: 0.4 + Math.random() * 0.4, size: 0.08 + Math.random() * 0.14, drag: 2, gravity: 14, from: STONE, to: STONE })
     }
+  }
+
+  /** Яйцо шлёпнулось на пол. */
+  eggLand(x: number, z: number) {
+    this.ring(x, z, 1.8, SLIME)
+    this.sparks(x, 0.4, z, 18, VENOM, 5, ICHOR)
+    this.stain(x, z, 1.1, SLIME)
+  }
+
+  /** Яйцо взорвалось: слизь во все стороны и вспышка. */
+  eggBurst(x: number, z: number, radius: number) {
+    this.flashes.push({ x, z, t: 0, power: 0.55, color: ACID_LIGHT })
+    this.ring(x, z, radius, VENOM)
+    this.gore(x, z, true, true)
+    this.sparks(x, 1, z, 46, VENOM, 9, ICHOR)
+    this.stain(x, z, 2, SLIME)
   }
 
   /** Искра, медленно плывущая вверх. */
@@ -583,9 +599,11 @@ const ARROW = (() => {
 /** Пуля — короткий красный штрих, снаряд танка — раскалённая болванка. Летят вдоль +Z. */
 const BULLET = [{ geo: new THREE.BoxGeometry(0.09, 0.09, 0.75), mat: ballMat(new THREE.Color(5, 1.6, 1.2), 1) }, { geo: new THREE.IcosahedronGeometry(0.17).scale(1, 1, 2.8), mat: ballMat(new THREE.Color(2.2, 0.12, 0.08), 0.45) }]
 const SHELL = [{ geo: new THREE.IcosahedronGeometry(0.2).scale(1, 1, 3.4), mat: ballMat(new THREE.Color(6, 4, 2.6), 1) }, { geo: new THREE.IcosahedronGeometry(0.42).scale(1, 1, 5), mat: ballMat(new THREE.Color(3, 0.5, 0.2), 0.5) }]
+/** Шип: светящаяся костяная игла вдоль +Z. */
+const SPINE = [{ geo: new THREE.ConeGeometry(0.1, 1.25, 4).rotateX(Math.PI / 2), mat: ballMat(new THREE.Color(1.5, 1.9, 0.75), 1) }, { geo: new THREE.IcosahedronGeometry(0.19).scale(1, 1, 3.2), mat: ballMat(new THREE.Color(0.35, 1.5, 0.15), 0.35) }]
 export function makeShotMesh(shot: Shot): THREE.Object3D {
   const g = new THREE.Group()
-  ;({ acid: ACID_BALL, fire: HELL_BALL, plasma: PLASMA_BALL, arrow: ARROW, bullet: BULLET, shell: SHELL })[shot].forEach(({ geo, mat }, i) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = i; g.add(m) })
+  ;({ acid: ACID_BALL, fire: HELL_BALL, plasma: PLASMA_BALL, arrow: ARROW, bullet: BULLET, shell: SHELL, spine: SPINE })[shot].forEach(({ geo, mat }, i) => { const m = new THREE.Mesh(geo, mat); m.renderOrder = i; g.add(m) })
   return g
 }
 

@@ -13,6 +13,8 @@ import { Arachnid, Fount, Imp, type FountMood } from './demons.ts'
 import { SHOT_LIGHT, makeShotMesh, BOLT_LIGHT, Effects, FIRE_LIGHT, RUNE_LIGHT, orbLight, makeFireballMesh, makeMeteorMesh, makeOrbMesh } from './effects.ts'
 import { GOBLIN_SCALE } from './goblin.ts'
 import { buildHellView } from './hell.ts'
+import { buildHiveView } from './hive.ts'
+import { EGG_LIGHT, Gnawer, Hulk, NEST_LIGHT, Nest, Quill, makeEgg } from './swarm.ts'
 import { Rain, buildCityView, moveCity, type CityParts } from './city.ts'
 import { AimLaser, Tank, Trooper, Turret } from './troopers.ts'
 import { buildJungleView } from './jungle.ts'
@@ -59,6 +61,9 @@ const ANIMS = {
   sergeant: { ...MADE, hitAt: 0.5, barY: 4.1 },
   turret: { ...MADE, hitAt: 0.5, barY: 2.6 },
   tank: { ...MADE, hitAt: 0.95, barY: 5.9 },
+  gnawer: { ...MADE, hitAt: 0.45, barY: 1.4 },
+  quill: { ...MADE, hitAt: 0.5, barY: 3.3 },
+  hulk: { ...MADE, hitAt: 0.95, barY: 5.4 },
 }
 /** Общий свет уровня: в подземелье холодный полумрак, в джунглях тёплое солнце сквозь листву. */
 const MOOD: Record<LevelId, { sky: number; ground: number; fill: number; sun: number; power: number }> = {
@@ -67,15 +72,16 @@ const MOOD: Record<LevelId, { sky: number; ground: number; fill: number; sun: nu
   ship: { sky: 0x7d979c, ground: 0x1c1416, fill: 0.17, sun: 0x9fb8bc, power: 0.13 },
   hell: { sky: 0xa890b4, ground: 0x4a2020, fill: 0.7, sun: 0xe0b0b8, power: 0.55 },
   city: { sky: 0x93a8dc, ground: 0x3c3052, fill: 1.15, sun: 0xb4c2ff, power: 0.8 },
+  hive: { sky: 0x9a8cc0, ground: 0x3a2432, fill: 0.4, sun: 0xb0a0e0, power: 0.32 },
 }
 
 /** Модели с готовыми записями движений; остальные существа собраны из фигур. */
 type Recorded = 'skeleton' | 'goblin' | 'reptile' | 'knight'
 /** Как рыцарь выбирается из-под земли. */
 const RISE = 'Spawn_Ground_Skeletons'
-const CREATURES: Record<Exclude<EnemyKind, Recorded>, () => Body> = { snake: () => new Snake(), spider: () => new Spider(), xeno: () => new Xeno(), spitter: () => new Spitter(), imp: () => new Imp(), arachnid: () => new Arachnid(), brute: () => new Xeno(0.6), gorgon: () => new Gorgon(), source: () => new Fount(), trooper: () => new Trooper(), sergeant: () => new Trooper(true), turret: () => new Turret(), tank: () => new Tank() }
+const CREATURES: Record<Exclude<EnemyKind, Recorded>, () => Body> = { snake: () => new Snake(), spider: () => new Spider(), xeno: () => new Xeno(), spitter: () => new Spitter(), imp: () => new Imp(), arachnid: () => new Arachnid(), brute: () => new Xeno(0.6), gorgon: () => new Gorgon(), source: () => new Fount(), trooper: () => new Trooper(), sergeant: () => new Trooper(true), turret: () => new Turret(), tank: () => new Tank(), gnawer: () => new Gnawer(), quill: () => new Quill(), hulk: () => new Hulk() }
 const isRecorded = (kind: EnemyKind): kind is Recorded => !(kind in CREATURES)
-const SCALE: Record<EnemyKind, number> = { skeleton: SMALL, goblin: GOBLIN_SCALE, reptile: REPTILE_SCALE, snake: SMALL, spider: 0.74, xeno: 1.42, spitter: 1.24, knight: 0.98, imp: 1.12, arachnid: 1, brute: 2.5, gorgon: SMALL * 3, source: 1, trooper: 1.06, sergeant: 1.59, turret: 1, tank: 1 }
+const SCALE: Record<EnemyKind, number> = { skeleton: SMALL, goblin: GOBLIN_SCALE, reptile: REPTILE_SCALE, snake: SMALL, spider: 0.74, xeno: 1.42, spitter: 1.24, knight: 0.98, imp: 1.12, arachnid: 1, brute: 2.5, gorgon: SMALL * 3, source: 1, trooper: 1.06, sergeant: 1.59, turret: 1, tank: 1, gnawer: 1.05, quill: 1.2, hulk: 2.15 }
 
 /** Из кого летят кости и у кого кровь красная; у остальных она зелёная. */
 const BONY: EnemyKind[] = ['skeleton', 'knight'], RED: EnemyKind[] = ['goblin', 'imp', 'arachnid', 'trooper', 'sergeant']
@@ -115,6 +121,7 @@ export class GameView {
   /** Свет источников в этом кадре. */
   private founts: LightSpec[] = []
   private spits = new Map<number, THREE.Object3D>()
+  private eggs = new Map<number, ReturnType<typeof makeEgg>>()
   /** Решётки шахт; v — скорость выбитой решётки. */
   private grates: { mesh: THREE.Object3D; eyes: THREE.Object3D; v: THREE.Vector3 | null }[] = []
   private orbs = new Map<number, THREE.Object3D>()
@@ -181,7 +188,7 @@ export class GameView {
   /** Собираем все шейдеры заранее, чтобы первый выстрел не дёргал картинку. */
   private warmUp() {
     const warm = makeMeteorMesh(1), sample = new THREE.Group()
-    sample.add(makeGlobe().group, new HydraView({ id: 0, x: 0, z: 0, t: 1, wait: 1, rot: 0 }).group, makeFireballMesh(), makeOrbMesh('fire'), warm.rock, warm.mark)
+    sample.add(makeEgg(1).group, makeGlobe().group, new HydraView({ id: 0, x: 0, z: 0, t: 1, wait: 1, rot: 0 }).group, makeFireballMesh(), makeOrbMesh('fire'), warm.rock, warm.mark)
     this.scene.add(sample)
     this.renderer.setRenderTarget(this.composer.readBuffer)
     this.renderer.compile(this.scene, this.camera)
@@ -203,7 +210,7 @@ export class GameView {
     if (!place) {
       const torch = level.id === 'hell' ? new THREE.Color(1, 0.36, 0.15) : new THREE.Color(1, 0.52, 0.2)
       place = {
-        group: { dungeon: () => buildDungeon(level, this.assets), jungle: () => buildJungleView(level), ship: () => buildShipView(level), hell: () => buildHellView(level), city: () => buildCityView(level) }[level.id](),
+        group: { dungeon: () => buildDungeon(level, this.assets), jungle: () => buildJungleView(level), ship: () => buildShipView(level), hell: () => buildHellView(level), city: () => buildCityView(level), hive: () => buildHiveView(level) }[level.id](),
         vision: new VisionMap(level.grid, [
           ...level.torches.map((t) => ({ x: t.lx, z: t.lz, color: torch, intensity: 2.4, radius: 21 })),
           ...level.lamps.filter((l) => l.intensity > 0).map((l) => ({ ...l, color: new THREE.Color(l.color), steady: true })),
@@ -229,8 +236,9 @@ export class GameView {
     this.dais.visible = !!level.gate
     if (level.gate) this.dais.position.set(level.gate.x, 0, level.gate.z)
     for (const c of [...this.crystals, ...this.obelisks]) this.scene.remove(c.mesh)
-    this.obelisks = level.obelisks.map((o) => {
-      const v = { ...makeObelisk(), ...o, k: 1 }
+    // Под гнёздами стоят обелиски: их видно, когда плоть опадёт.
+    this.obelisks = [...level.obelisks, ...(level.eggs ? level.springs.map(({ x, z }) => ({ x, z })) : [])].map((o) => {
+      const v = { ...makeObelisk(), ...o, k: level.eggs ? 0 : 1 }
       v.mesh.position.set(o.x, 0, o.z)
       this.scene.add(v.mesh)
       return v
@@ -253,6 +261,8 @@ export class GameView {
     this.hydras.clear()
     for (const g of this.globes.values()) { this.scene.remove(g.group); g.dispose() }
     this.globes.clear()
+    for (const g of this.eggs.values()) { this.scene.remove(g.group); g.dispose() }
+    this.eggs.clear()
     this.fieldOn = false
     for (const m of this.meteors.values()) this.scene.remove(m.rock, m.mark)
     this.meteors.clear()
@@ -321,7 +331,7 @@ export class GameView {
   }
 
   private makeEnemy(kind: EnemyKind): EnemyView {
-    const actor: Body = isRecorded(kind) ? new Actor(this.assets[kind].scene, this.libs[kind]) : CREATURES[kind]()
+    const actor: Body = isRecorded(kind) ? new Actor(this.assets[kind].scene, this.libs[kind]) : kind === 'source' && this.world.level.eggs ? new Nest() : CREATURES[kind]()
     actor.root.scale.setScalar(SCALE[kind])
     // У источника свои материалы: его чаша видна и в тени, как мебель.
     if (kind !== 'source') adoptModel(actor.root, 'actor')
@@ -456,10 +466,15 @@ export class GameView {
         const e = this.enemy(ev.id)
         this.enemies.set(e.id, this.makeEnemy(e.kind))
         if (this.world.level.id === 'hell') this.effects.summon(e.x, e.z)
-        else if (this.world.level.id !== 'city') this.effects.erupt(e.x, e.z)
+        else if (this.world.level.id !== 'city' && !this.world.level.eggs) this.effects.erupt(e.x, e.z)
       } else if (ev.type === 'spit') {
         const e = this.enemy(ev.id), r = e.kind === 'sergeant' ? 1.6 : 1.2
         if (e.kind in TUNING.guns) this.effects.muzzle(e.x + Math.sin(e.rot) * r, AIM_Y, e.z + Math.cos(e.rot) * r)
+      } else if (ev.type === 'eggLand') {
+        this.effects.eggLand(ev.x, ev.z)
+      } else if (ev.type === 'eggBurst') {
+        this.effects.eggBurst(ev.x, ev.z, TUNING.egg.blast)
+        this.shake = Math.max(this.shake, 0.55 * Math.max(0, 1 - Math.hypot(ev.x - p.x, ev.z - p.z) / 24))
       } else if (ev.type === 'shell') {
         const e = this.enemy(ev.id)
         this.effects.muzzle(e.x + Math.sin(e.rot) * 3.8, 2.6, e.z + Math.cos(e.rot) * 3.8, true)
@@ -492,7 +507,7 @@ export class GameView {
         this.effects.shieldHit(e.x + ev.dx * r, e.z + ev.dz * r, ev.broken)
       } else if (ev.type === 'stomp') {
         const { kind } = this.enemy(ev.id)
-        this.effects.stomp(ev.x, ev.z, (kind === 'tank' ? TUNING.enemies.tank.reach : TUNING.enemies.arachnid.reach * (kind === 'brute' ? 0.75 : 1)) + 0.6)
+        this.effects.stomp(ev.x, ev.z, (kind === 'tank' || kind === 'hulk' ? TUNING.enemies[kind].reach : TUNING.enemies.arachnid.reach * (kind === 'brute' ? 0.75 : 1)) + 0.6)
         this.shake = Math.max(this.shake, 0.5)
       } else if (ev.type === 'ventBurst') {
         const { rot } = this.world.level.vents[ev.index], sin = Math.sin(rot), cos = Math.cos(rot), side = Math.random() - 0.5
@@ -533,13 +548,13 @@ export class GameView {
     for (const e of this.world.enemies) this.updateEnemy(e, this.enemies.get(e.id)!, dt, alpha)
     const lights = this.updateBalls(dt, alpha)
     const gloom = this.world.level.id === 'ship'
-    lights.push({ x: px, z: pz, color: PLAYER_GLOW, intensity: gloom ? 0.6 : 0.75, radius: gloom ? 11.5 : 13 }, ...this.founts, ...this.updateFlame(dt), ...this.updateSpits(alpha), ...this.updateMeteors(), ...this.updateHydras(dt), ...this.updateGlobes(dt, alpha), ...this.updateLoot(), ...this.updateMagic(dt, px, pz), ...this.updateCity(dt, px, pz), ...this.effects.lights())
+    lights.push({ x: px, z: pz, color: PLAYER_GLOW, intensity: gloom ? 0.6 : 0.75, radius: gloom ? 11.5 : 13 }, ...this.founts, ...this.updateFlame(dt), ...this.updateSpits(alpha), ...this.updateEggs(dt, alpha), ...this.updateMeteors(), ...this.updateHydras(dt), ...this.updateGlobes(dt, alpha), ...this.updateLoot(), ...this.updateMagic(dt, px, pz), ...this.updateCity(dt, px, pz), ...this.effects.lights())
 
     this.torchClock += dt
     if (this.torchClock > 0.05) {
       this.torchClock = 0
       if (p.poison > 0) this.effects.venom(px, pz)
-      if (this.world.level.id === 'jungle' && Math.random() < 0.5) this.effects.firefly(px + (Math.random() - 0.5) * 26, pz + (Math.random() - 0.5) * 26)
+      if ((this.world.level.id === 'jungle' || this.world.level.eggs) && Math.random() < 0.5) this.effects.firefly(px + (Math.random() - 0.5) * 26, pz + (Math.random() - 0.5) * 26)
       if (this.world.level.id === 'hell') {
         this.effects.cinder(px + (Math.random() - 0.5) * 30, pz + (Math.random() - 0.5) * 30)
         for (const l of this.world.level.pools) if (Math.random() < 0.35 && Math.hypot(l.x - px, l.z - pz) < 28) { const a = Math.random() * 6.3, r = Math.random() * l.r * 0.9; this.effects.cinder(l.x + Math.sin(a) * r, l.z + Math.cos(a) * r) }
@@ -614,12 +629,18 @@ export class GameView {
     const root = v.actor.root, d = Math.hypot(e.x - p.x, e.z - p.z)
     v.flash = Math.max(0, v.flash - dt * 6)
     root.position.set(e.x, 0, e.z)
-    ;(v.actor as Fount).glow(mood, this.time, dt, v.flash)
+    ;(v.actor as Fount | Nest).glow(mood, this.time, dt, v.flash)
     root.visible = d < 45
     if (root.visible !== (root.parent !== null)) { if (root.visible) this.scene.add(root, v.bar); else this.scene.remove(root, v.bar) }
     v.bar.visible = mood === 'active' && level.grid.lineOfSight(p.x, p.z, e.x, e.z)
     this.updateBar(e, v, e.x, e.z)
     if (d > 38 || mood === 'spent') return
+    if (level.eggs) {
+      // Открытым обелиском светит он сам.
+      if (mood === 'active' && Math.random() < dt * 12) this.effects.venom(e.x + (Math.random() - 0.5) * 3, e.z + (Math.random() - 0.5) * 3)
+      if (mood !== 'pure') this.founts.push({ x: e.x, z: e.z, color: NEST_LIGHT, intensity: mood === 'active' ? 1.9 + 0.6 * Math.sin(this.time * 5) ** 2 : 1, radius: 14 })
+      return
+    }
     if (mood === 'active' && Math.random() < dt * 60) this.effects.fount(e.x, e.z)
     if (mood === 'pure' && Math.random() < dt * 16) this.effects.rune(e.x, e.z)
     this.founts.push({ x: e.x, z: e.z, color: mood === 'pure' ? RUNE_LIGHT : HELL_LIGHT, intensity: { active: 2.8 + 0.7 * Math.sin(this.time * 6) ** 2, pure: 2.2, dormant: 0.9 }[mood], radius: mood === 'active' ? 17 : 13 })
@@ -631,7 +652,7 @@ export class GameView {
     v.bar.quaternion.copy(this.camera.quaternion)
     const fit = (m: THREE.Mesh, f: number) => { m.scale.x = Math.max(0.0001, f); m.position.x = -0.61 * (1 - f) }
     fit(v.fill, e.hp / this.world.fullHp(e.kind))
-    if (v.armor) fit(v.armor, e.shield / fieldOf(e.kind)!.shield)
+    if (v.armor) fit(v.armor, e.shield / this.world.fullShield(e.kind))
   }
 
   private updateEnemy(e: Enemy, v: EnemyView, dt: number, alpha: number) {
@@ -663,7 +684,7 @@ export class GameView {
       else if (e.state === 'rise') { if (e.kind === 'knight') { name = RISE; speed = v.actor.duration(RISE) / TUNING.source.rise } else name = a.idle }
       else if (e.state === 'idle' || e.state === 'notice' || e.state === 'lurk' || ((e.kind === 'xeno' || e.kind === 'brute') && e.state === 'recover' && v.anim === 'leap')) name = a.idle
       // Стрелки переступают и между выстрелами.
-      else if ((e.kind === 'spitter' || e.kind === 'arachnid' || e.kind === 'gorgon') && e.state === 'recover' && e.timer < T.recover - 0.35) name = a.walk
+      else if ((e.kind === 'spitter' || e.kind === 'arachnid' || e.kind === 'gorgon' || e.kind === 'quill') && e.state === 'recover' && e.timer < T.recover - 0.35) name = a.walk
       else if ((e.kind === 'trooper' || e.kind === 'sergeant') && e.state === 'recover') name = a.walk
       else if (e.kind === 'imp' && e.state === 'recover' && e.timer < T.recover - 0.4) name = a.run
       if (name !== v.anim || e.state === 'chase') { v.actor.play(name, { speed }); v.anim = name }
@@ -674,9 +695,10 @@ export class GameView {
 
     if (v.field) {
       if (v.field.mesh.visible === false && e.shield > 0) v.field.raise()
-      v.field.update(dt, this.time, x, z, dead ? 0 : e.shield / fieldOf(e.kind)!.shield)
+      v.field.update(dt, this.time, x, z, dead ? 0 : e.shield / this.world.fullShield(e.kind))
       if (!root.visible) v.field.mesh.visible = false
     }
+    if (e.kind === 'hulk') (v.actor as Hulk).hold(e.state === 'windup' && Math.hypot(e.x - p.x, e.z - p.z) > T.reach)
     if (e.kind === 'imp' && e.state === 'windup' && root.visible && Math.random() < dt * 90) {
       const s = Math.sin(e.rot), c = Math.cos(e.rot)
       this.effects.handful(x + c * -0.55 - s * 0.1, 2.2, z + s * 0.55 - c * 0.1)
@@ -746,8 +768,8 @@ export class GameView {
       c.glow(k * pulse)
       if (Math.hypot(c.x - px, c.z - pz) < 36) lights.push({ x: c.x, z: c.z, color: MANA_LIGHT, intensity: (0.25 + 1.7 * k * pulse) * (level.id === 'ship' ? 0.5 : 1), radius: 9 })
     })
-    this.obelisks.forEach((o, i) => {
-      const { used } = this.world.obelisks[i]
+    this.obelisks.forEach((o) => {
+      const shrine = this.world.obelisks.find((q) => q.x === o.x && q.z === o.z), used = !shrine || shrine.used
       o.k = Math.max(0, Math.min(1, o.k + (used ? -dt : dt)))
       o.glow(o.k, this.time)
       if (Math.hypot(o.x - px, o.z - pz) > 38 || o.k === 0) return
@@ -888,12 +910,31 @@ export class GameView {
       o.position.set(x, y, z)
       if (s.shot !== 'acid' && s.shot !== 'fire') o.rotation.y = Math.atan2(s.dx, s.dz)
       else o.rotation.set(this.time * 7, this.time * 5, 0)
-      if (s.shot !== 'arrow') o.scale.setScalar(1 + Math.sin(this.time * 30 + s.id) * 0.12)
+      if (s.shot !== 'arrow' && s.shot !== 'spine') o.scale.setScalar(1 + Math.sin(this.time * 30 + s.id) * 0.12)
       this.effects.shotTrail(s.shot, x, y, z)
       // Свет от каждого заряда считать дорого: у очереди светится каждый третий, и не больше десяти сразу.
-      if (lights.length < 10 && ((s.shot !== 'plasma' && s.shot !== 'arrow' && s.shot !== 'bullet') || s.id % 3 === 0)) lights.push({ x, z, color: SHOT_LIGHT[s.shot], intensity: s.shot === 'arrow' || s.shot === 'bullet' ? 0.9 : 1.8, radius: 8 })
+      if (lights.length < 10 && ((s.shot !== 'plasma' && s.shot !== 'arrow' && s.shot !== 'spine' && s.shot !== 'bullet') || s.id % 3 === 0)) lights.push({ x, z, color: SHOT_LIGHT[s.shot], intensity: s.shot === 'arrow' || s.shot === 'spine' || s.shot === 'bullet' ? 0.9 : 1.8, radius: 8 })
     }
     for (const [id, o] of this.spits) if (!spits.some((s) => s.id === id)) { this.scene.remove(o); this.spits.delete(id) }
+    return lights
+  }
+
+  private updateEggs(dt: number, alpha: number): LightSpec[] {
+    const { eggs, player: p, level } = this.world, lights: LightSpec[] = [], G = TUNING.egg
+    for (const g of eggs) {
+      if (g.left >= 0) continue
+      let v = this.eggs.get(g.id)
+      if (!v) { v = makeEgg(G.blast); this.eggs.set(g.id, v); this.scene.add(v.group) }
+      const t = g.t - (1 - alpha) / 60, k = Math.min(1, Math.max(0, t / g.flight)), x = g.fromX + (g.x - g.fromX) * k, z = g.fromZ + (g.z - g.fromZ) * k
+      v.group.position.set(x, 0, z)
+      // Дуга начинается над головой громилы и кончается на полу.
+      if (k < 1) v.fly(3.6 * (1 - k) + Math.sin(Math.PI * k) * 4.5, k * 5)
+      else v.swell(Math.min(1, (t - g.flight) / G.fuse), this.time)
+      v.group.visible = level.grid.lineOfSight(p.x, p.z, x, z)
+      if (k < 1 && Math.random() < dt * 40) this.effects.acidTrail(x, 1 + 3.6 * (1 - k) + Math.sin(Math.PI * k) * 4.5, z)
+      if (lights.length < 8) lights.push({ x, z, color: EGG_LIGHT, intensity: 0.7 + 1.2 * Math.max(0, (t - g.flight) / G.fuse), radius: 7 })
+    }
+    for (const [id, v] of this.eggs) if (!eggs.some((g) => g.id === id && g.left < 0)) { this.scene.remove(v.group); v.dispose(); this.eggs.delete(id) }
     return lights
   }
 

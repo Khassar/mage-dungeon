@@ -7,6 +7,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 /* На корабле темнота подступает к краям экрана. */
 [data-level='ship'] #vignette { background: radial-gradient(ellipse at center, transparent 34%, rgb(3 2 4 / .55) 72%, rgb(4 0 1 / .88)); }
 [data-level='city'] #vignette { background: radial-gradient(ellipse at center, transparent 62%, rgb(16 4 34 / .5)); }
+[data-level='hive'] #vignette { background: radial-gradient(ellipse at center, transparent 55%, rgb(14 2 22 / .62)); }
 [data-level='hell'] #vignette { background: radial-gradient(ellipse at center, transparent 52%, rgb(40 4 0 / .62)); }
 #hurt { background: radial-gradient(ellipse at center, transparent 45%, rgb(170 10 0 / .75)); opacity: 0; }
 #bars { position: absolute; left: 24px; bottom: 22px; width: 260px; display: grid; gap: 6px; }

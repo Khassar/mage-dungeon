@@ -123,7 +123,7 @@ export function buildCity(): Level {
   if (!reachable(grid, blocked, spawn)[Math.floor(boss.z / CELL) * grid.w + Math.floor(boss.x / CELL)]) throw new Error('На площадь нельзя попасть')
 
   return {
-    id: 'city', name: 'Неоновая улица', cleared: 'Город свободен', next: null,
+    id: 'city', name: 'Неоновая улица', cleared: 'Город свободен', next: 'hive',
     grid, rooms: [...STREETS, PLAZA], props, torches: [], lamps, vents: [], crystals, obelisks, springs: [], pools: [], ambushes: [], puddles: [], gate: null, colliders, blocked, spawn, enemies: guests, chests: [],
     doors, barriers: GATES.map((g) => { const [x, z, w, h] = g.leaf; return { x, z, w, h } }), arena: PLAZA,
   }

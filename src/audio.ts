@@ -82,6 +82,16 @@ const SETS = {
   tank_wake: { takes: 1, gain: 1.1 },
   tank_death: { takes: 1, gain: 1.2 },
   city: { takes: 1, gain: 0.24 },
+  gnawer: { takes: 3, gain: 0.4 },
+  gnawer_death: { takes: 2, gain: 0.4 },
+  quill: { takes: 2, gain: 0.55 },
+  spines: { takes: 2, gain: 0.55 },
+  hulk: { takes: 2, gain: 0.95 },
+  hulk_death: { takes: 1, gain: 1.1 },
+  egg_land: { takes: 2, gain: 0.7 },
+  egg_burst: { takes: 2, gain: 0.95 },
+  nest: { takes: 1, gain: 0.95 },
+  hive: { takes: 1, gain: 0.22 },
 } as const
 
 export type Sound = keyof typeof SETS

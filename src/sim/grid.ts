@@ -89,14 +89,16 @@ export class Grid {
   /**
    * Точки [x, z, …] границы видимой области, упорядоченные по углу.
    * Уровень замкнут, поэтому лучи идут до стен: ограничение радиуса срезало бы дальние коридоры.
-   * Затухание по дальности делает шейдер.
+   * Затухание по дальности делает шейдер. reach — дальше этого всё равно темно, и углы стен там не важны.
    */
-  visibility(ox: number, oz: number, pen = 0): Float32Array {
+  visibility(ox: number, oz: number, pen = 0, reach = Infinity): Float32Array {
     const angles: number[] = []
     const BASE = 64
     for (let i = 0; i < BASE; i++) angles.push((i / BASE) * Math.PI * 2 - Math.PI)
     for (let i = 0; i < this.corners.length; i += 2) {
-      const a = Math.atan2(this.corners[i + 1] - oz, this.corners[i] - ox)
+      const dx = this.corners[i] - ox, dz = this.corners[i + 1] - oz
+      if (dx * dx + dz * dz > reach * reach) continue
+      const a = Math.atan2(dz, dx)
       angles.push(a - 2e-4, a, a + 2e-4)
     }
     angles.sort((a, b) => a - b)
