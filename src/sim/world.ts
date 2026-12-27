@@ -220,6 +220,9 @@ export type Orbs = Record<OrbKind, number>
 export interface Carry { orbs: Orbs; levels: Levels; items: Reward[] }
 export const NEW_HERO: Carry = { orbs: { fire: 0, mana: 0, regen: 0, life: 0 }, levels: FIRST_LEVELS, items: [] }
 
+/** Кнопки заклинаний. */
+const SPELL_KEYS = ['fire', 'flame', 'meteor', 'lightning', 'shield', 'teleport', 'hydra', 'globe'] as const
+type SpellKey = (typeof SPELL_KEYS)[number]
 export interface Input { moveX: number; moveZ: number; aimX: number; aimZ: number; fire: boolean; flame: boolean; meteor: boolean; lightning: boolean; shield: boolean; teleport: boolean; hydra?: boolean; globe?: boolean }
 
 export interface Body { x: number; z: number; px: number; pz: number; vx: number; vz: number; rot: number }
@@ -440,7 +443,11 @@ export class World {
   private entered = false
   /** Порождённые источниками враги, чьи тела уже убраны. */
   private buried = 0
-  private refuseClock = 0
+  /** Сколько прошло с последнего отказа («не хватает маны» и подобные). */
+  private sinceRefuse = 99
+  /** Кнопки заклинаний, зажатые на прошлом шаге, и те, что нажаты только что. */
+  private down = new Set<SpellKey>()
+  private pressed = new Set<SpellKey>()
   /** Обелиск, у которого стоит герой; открыт ли он уже и сколько длится затишье. */
   private near = { index: -1, offered: false, warned: false, calm: 0 }
   /** Мебель и стоящие сундуки: всё, что мешает ходить, кроме стен. */
@@ -681,11 +688,12 @@ export class World {
     p.px = p.x; p.pz = p.z
     let mx = 0, mz = 0
     const F = this.spells.flame
+    this.pressed = new Set(SPELL_KEYS.filter((k) => input[k] && !this.down.has(k)))
+    this.down = new Set(SPELL_KEYS.filter((k) => input[k]))
     for (const spell of LEARNED) {
       if (!input[spell] || p.levels[spell]) continue
       input = { ...input, [spell]: false }
-      if (this.refuseClock > 0 || p.dead) continue
-      this.refuseClock = 0.6
+      if (p.dead || !this.mayRefuse()) continue
       this.events.push({ type: 'locked', spell })
     }
     p.channel = !p.dead && input.flame && p.mana >= (p.channel ? F.cost * dt : F.minMana)
@@ -695,7 +703,7 @@ export class World {
     p.teleportCd = Math.max(0, p.teleportCd - dt)
     p.hydraCd = Math.max(0, p.hydraCd - dt)
     p.globeCd = Math.max(0, p.globeCd - dt)
-    this.refuseClock -= dt
+    this.sinceRefuse += dt
     if (p.poison > 0 && !p.dead) {
       p.poison = Math.max(0, p.poison - dt)
       p.sinceHurt = 0
@@ -730,11 +738,13 @@ export class World {
     p.cooldown = Math.max(0, p.cooldown - dt)
     if (p.dead) return
     if (input.shield && p.shieldCd === 0 && p.shield < this.spells.shield.capacity && this.pay(this.spells.shield.cost)) this.castShield()
-    if (input.teleport && p.teleportCd === 0) this.castTeleport(input)
-    if (input.hydra && p.hydraCd === 0 && this.pay(this.spells.hydra.cost)) this.castHydra(input)
+    // Клавишу можно держать: заклинание повторится, как только остынет. Но впустую ману не тратим: маг, уже стоящий под курсором, не прыгает на месте, а живых гидр новые не вытесняют — для этого нужно нажать заново.
+    if (input.teleport && p.teleportCd === 0 && (this.pressed.has('teleport') || Math.hypot(input.aimX - p.x, input.aimZ - p.z) > 2)) this.castTeleport(input)
+    if (input.hydra && p.hydraCd === 0 && (this.pressed.has('hydra') || this.hydras.length < TUNING.hydras.max) && this.pay(this.spells.hydra.cost)) this.castHydra(input)
     if (input.globe && p.globeCd === 0 && this.pay(this.spells.globe.cost)) this.castGlobe(input)
     if (p.channel) this.burn(dt)
     else if (input.flame && p.mana < F.minMana) this.refuse('noMana')
+    // Пока на них копится мана, фаербол молчит — иначе он съедал бы её всю.
     else if (input.meteor && p.meteorCd === 0) { if (this.pay(this.spells.meteor.cost)) this.castMeteor(input) }
     else if (input.lightning && p.lightningCd === 0) this.castLightning(input)
     else if (input.fire && p.cooldown === 0 && this.pay(this.spells.fireball.cost)) this.cast(input)
@@ -748,9 +758,14 @@ export class World {
   }
 
   private refuse(type: 'noMana' | 'noTarget') {
-    if (this.refuseClock > 0) return
-    this.refuseClock = 0.6
-    this.events.push({ type })
+    if (this.mayRefuse()) this.events.push({ type })
+  }
+
+  /** На новое нажатие отвечаем сразу, а пока клавишу просто держат — изредка, чтобы не жужжать. */
+  private mayRefuse(): boolean {
+    if (this.sinceRefuse < (this.pressed.size ? 0.6 : 3)) return false
+    this.sinceRefuse = 0
+    return true
   }
 
   private castShield() {

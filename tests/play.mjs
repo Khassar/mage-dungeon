@@ -72,6 +72,21 @@ await page.evaluate(`(() => { const w = game.world, p = w.player; w.orbs.push({ 
 await until(`game.world.player.orbs.fire === 1 && document.getElementById('power').textContent === 'Фаербол +1%' && document.querySelector('.note.fire')?.textContent === '+1% к силе фаербола'`)
 await until('game.sfx.played.power_up')
 console.log('струя, метеор, сфера: ok')
+// Зажатая клавиша повторяет заклинание, как только оно остынет, а отпущенная — нет.
+await page.evaluate(`(() => { const w = game.world; for (const k of ['shield', 'globe', 'hydra']) w.player.levels[k] = 1; w.refreshSpells?.(); w.player.orbs.mana = 200; window.casts = {}; window.keep = setInterval(() => { const p = game.world.player; p.mana = game.world.maxMana; if (p.shield > 5) p.shield = 5 }, 10)
+  for (const [k, cd] of [['shield', 'shieldCd'], ['globe', 'globeCd'], ['hydra', 'hydraCd'], ['meteor', 'meteorCd']]) { let was = 0; casts[k] = 0; setInterval(() => { const v = game.world.player[cd]; if (v > was + 0.3) casts[k]++; was = v }, 5) } })()`)
+for (const [key, spell] of [['Space', 'shield'], ['c', 'globe'], ['r', 'hydra'], ['e', 'meteor']]) {
+  await page.keyboard.down(key)
+  await until(`casts.${spell} >= 2`)
+  await page.keyboard.up(key)
+  await page.waitForTimeout(200)
+  const n = await page.evaluate(`casts.${spell}`)
+  await until(`game.world.player.${spell}Cd === 0`)
+  await page.waitForTimeout(300)
+  assert.equal(await page.evaluate(`casts.${spell}`), n, `${spell}: клавиша отпущена, а заклинание повторилось`)
+}
+await page.evaluate('clearInterval(keep)')
+console.log('зажатая клавиша повторяет заклинание: ok')
 // Посреди игры ни R, ни Enter уровень не сбрасывают.
 await page.evaluate('window.before = game.world')
 await page.keyboard.press('r')

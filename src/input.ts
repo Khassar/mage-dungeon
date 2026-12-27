@@ -34,11 +34,12 @@ export class Controls {
 
   constructor(canvas: HTMLElement) {
     addEventListener('keydown', (e) => {
-      this.keys.add(e.code)
+      // Ctrl+C и Ctrl+R — это браузеру, а не магу. Пробел, закрывший окно, до отпускания щит не включает.
+      if (!(e.ctrlKey && (e.code === 'KeyC' || e.code === 'KeyR')) && !(e.repeat && e.code === 'Space')) this.keys.add(e.code)
       // Служебные клавиши браузер не должен понимать по-своему: F5 перезагрузила бы страницу. В описании их нет нарочно.
       const secret = /^F([1-7]|9|10)$/.exec(e.code), plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
       if (secret && plain) e.preventDefault()
-      if (!e.repeat && this.onKey(e.code)) { e.preventDefault(); return }
+      if (!e.repeat && this.onKey(e.code)) { if (e.code === 'Space') this.keys.delete(e.code); e.preventDefault(); return }
       if (secret && plain && !e.repeat) { const n = +secret[1]; if (n === 9) this.onMaxOut(); else if (n === 10) this.onCatchUp(); else this.onLevel(n) }
       if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) this.onRestart()
       if (e.code === 'KeyV' && !e.repeat) this.onToggleView()
@@ -96,8 +97,8 @@ export class Controls {
       if (d > 0.4) { const s = Math.min(1, d / 3) / d; moveX = dx * s; moveZ = dz * s }
     }
     const act = (code: string) => this.keys.has(code) || this.tapped.has(code)
-    // Щит, телепорт, гидра и шаровая молния — только по нажатию: удерживая клавишу, всю ману не сожжёшь.
-    const input = { moveX, moveZ, aimX: p.x, aimZ: p.z, fire: this.left || act('Fire'), flame: act('KeyQ'), meteor: act('KeyE'), lightning: act('KeyF'), shield: this.tapped.has('Space'), teleport: this.tapped.has('ShiftLeft') || this.tapped.has('ShiftRight'), hydra: this.tapped.has('KeyR'), globe: this.tapped.has('KeyC') }
+    // Любое заклинание можно держать зажатым: оно повторяется, как только остынет.
+    const input = { moveX, moveZ, aimX: p.x, aimZ: p.z, fire: this.left || act('Fire'), flame: act('KeyQ'), meteor: act('KeyE'), lightning: act('KeyF'), shield: act('Space'), teleport: act('ShiftLeft') || act('ShiftRight'), hydra: act('KeyR'), globe: act('KeyC') }
     this.tapped.clear()
     return input
   }

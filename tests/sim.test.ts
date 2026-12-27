@@ -217,6 +217,49 @@ test('метеор: на первом уровне убивает обычных
   for (const [level, dmg] of [[1, 220], [5, 900]]) { const got = after('hulk', level); assert.ok(typeof got === 'number' && got <= dmg && got > dmg - 12, `громила, уровень ${level}: ${got}`) }
 })
 
+test('зажатая клавиша повторяет заклинание, как только оно остынет', () => {
+  const hold = (key: string, event: string, seconds: number, over: Partial<Input> = {}, each = (_w: World) => {}) => {
+    const { w, e } = duel('goblin', 8)
+    let n = 0
+    for (let i = 0; i < Math.round(seconds / DT); i++) {
+      w.player.mana = 100; w.player.hp = 100
+      Object.assign(e, { hp: 1e6, state: 'recover', timer: 9, vx: 0, vz: 0 })
+      each(w)
+      w.events.length = 0
+      w.step(DT, { ...still(w), aimX: e.x, aimZ: e.z, [key]: true, ...over })
+      n += w.events.filter((v) => v.type === event).length
+    }
+    return { n, w }
+  }
+  const S = TUNING, times = (s: number, cd: number) => Math.floor(s / cd) + 1
+  const near = (got: number, want: number, what: string) => assert.ok(Math.abs(got - want) <= 1 && got > 1, `${what}: ${got}, ждали около ${want}`)
+  near(hold('meteor', 'meteorCast', 10, {}).n, times(10, S.meteor.cooldown), 'метеор')
+  near(hold('lightning', 'lightning', 5).n, times(5, S.lightning.cooldown), 'молния')
+  near(hold('shield', 'shieldUp', 13, {}, (w) => { w.player.shield = Math.min(w.player.shield, 10) }).n, times(13, S.shield.cooldown), 'щит')
+  // Целый щит заново не ставится, живых гидр зажатая клавиша не вытесняет.
+  assert.equal(hold('shield', 'shieldUp', 9).n, 1)
+  const { n, w } = hold('hydra', 'hydraRise', 8)
+  assert.deepEqual([n, w.hydras.length], [S.hydras.max, S.hydras.max])
+  // Но новое нажатие ставит гидру взамен самой старой.
+  const oldest = w.hydras[0].id
+  w.step(DT, still(w)); w.player.mana = 100
+  w.step(DT, { ...still(w), hydra: true })
+  assert.ok(w.hydras.length === S.hydras.max && w.hydras.every((h) => h.id !== oldest))
+  // Шаровая молния дороже ста маны.
+  const g = hold('globe', 'globeCast', 9, {}, (v) => { v.player.orbs.mana = 100; v.player.mana = v.maxMana })
+  near(g.n, times(9, S.globe.cooldown), 'шаровая молния')
+  // Телепорт прыгает, пока курсор далеко, и не топчется на месте.
+  const far = hold('teleport', 'teleport', 3, {}, () => {})
+  assert.ok(far.n >= 1 && far.n <= 2, `телепорт: ${far.n}`)
+})
+
+test('пока клавишу держат без маны, отказ звучит изредка', () => {
+  const { w } = duel('goblin', 8)
+  let n = 0
+  for (let i = 0; i < 360; i++) { w.player.mana = 0; w.events.length = 0; w.step(DT, { ...still(w), shield: true }); n += w.events.filter((v) => v.type === 'noMana').length }
+  assert.ok(n >= 2 && n <= 3, `отказов ${n}`)
+})
+
 test('метеор нельзя бросить сквозь стену', () => {
   const w = arena(1)
   w.enemies = []
