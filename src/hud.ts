@@ -38,8 +38,9 @@ const LESSON: Record<Learned, { key: string; code: string; text: string; against
 }
 export const spellName = (id: SpellId) => SPELL[id].name
 
-/** Строки «было → стало» для карточки выбора. */
-function changes<K extends SpellId>(id: K, level: number): string {
+/** Строки «было → стало» для карточки выбора. У ещё не открытого навыка — что даст первое улучшение после находки. */
+function changes<K extends SpellId>(id: K, has: number): string {
+  const level = Math.max(1, has)
   const now = spellAt(id, level), next = level < MAX_LEVEL ? spellAt(id, level + 1) : null
   const row = (label: string, f: (s: Spells[K]) => string, cls = '') => `<span class="row ${cls}">${label}<b>${f(now)}${next ? ` → ${f(next)}` : ''}</b></span>`
   return SPELL[id].rows.map(([label, f]) => row(label, f)).join('') + row('Мана', (s) => num(s.cost) + (id === 'flame' ? '/с' : ''), 'cost')

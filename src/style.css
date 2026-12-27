@@ -59,7 +59,7 @@ html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; col
 #obelisk button:not(:disabled):hover { background: #32204a; border-color: #d3b3ff; }
 #obelisk.locked button { pointer-events: none; }
 #choices button { position: relative; display: flex; flex-direction: column; width: 162px; padding: 12px 8px; }
-#choices button:disabled { opacity: .45; cursor: default; }
+#choices button:disabled { opacity: .6; cursor: default; }
 #choices .icon { font-size: 38px; line-height: 46px; }
 #choices .key { position: absolute; left: 10px; top: 6px; color: #ffb45a; }
 #choices .rank { color: #ffd24a; margin-bottom: 6px; }
