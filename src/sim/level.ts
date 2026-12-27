@@ -1,10 +1,10 @@
 import { CELL, Grid } from './grid.ts'
 import { crowd, guard, reachable, rng } from './crowd.ts'
 
-export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'brute' | 'gorgon' | 'source' | 'trooper' | 'sergeant' | 'turret' | 'tank' | 'gnawer' | 'quill' | 'hulk'
-export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell' | 'city' | 'hive'
-/** Порядок уровней: по нему же их выбирают цифрами. */
-export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell', 'city', 'hive']
+export type EnemyKind = 'skeleton' | 'goblin' | 'reptile' | 'snake' | 'spider' | 'xeno' | 'spitter' | 'knight' | 'imp' | 'arachnid' | 'brute' | 'gorgon' | 'source' | 'trooper' | 'sergeant' | 'turret' | 'tank' | 'gnawer' | 'quill' | 'hulk' | 'santa'
+export type LevelId = 'dungeon' | 'jungle' | 'ship' | 'hell' | 'city' | 'hive' | 'gauntlet'
+/** Порядок уровней: по нему же их выбирают клавишами. */
+export const LEVELS: LevelId[] = ['dungeon', 'jungle', 'ship', 'hell', 'city', 'hive', 'gauntlet']
 /** Вещь за полную зачистку. heal — сколько здоровья она возвращает в секунду, field — сколько прочности силового поля, speed — прибавка к скорости бега. */
 export interface Reward { id: 'demon_heart' | 'mage_mantle' | 'swift_boots'; name: string; text: string; heal?: number; field?: number; speed?: number }
 /** rot — светильник висит на стене и смотрит в эту сторону; blink — аварийный, мигает; broken — неисправный, судорожно вспыхивает; intensity 0 — перегорел. */
@@ -14,6 +14,8 @@ export interface Collider { x: number; z: number; r: number; low?: boolean }
 export interface Prop { model: string; x: number; z: number; rot: number; scale: number }
 export interface Torch { x: number; z: number; rot: number; lx: number; lz: number }
 export interface Room { name: string; x: number; z: number; w: number; h: number; tint: number }
+/** Зал последнего уровня; look — на какой из уровней он похож. */
+export type Hall = Room & { look: LevelId }
 
 export interface Level {
   id: LevelId
@@ -40,7 +42,7 @@ export interface Level {
   /** Обелиски, где улучшают заклинания. */
   obelisks: { x: number; z: number }[]
   /** Источники, из которых лезут враги, пока их не разрушишь; просыпаются, когда герой входит в их зал. */
-  springs: { x: number; z: number; room: Room }[]
+  springs: { x: number; z: number; room: Room; nest?: true }[]
   /** Портал посреди карты: открыт с самого начала. */
   gate: { x: number; z: number } | null
   /** Засады: стоит герою подойти к середине ближе r, из-под земли вырывается толпа. */
@@ -63,6 +65,20 @@ export interface Level {
   barriers?: { x: number; z: number; w: number; h: number }[]
   /** Зал последнего босса: он просыпается, когда герой входит сюда, и не выходит наружу. */
   arena?: Room
+  /** Залы, которые проходят по очереди: ворота номер i ведут в зал i и открываются, когда предыдущие зачищены. */
+  halls?: Hall[]
+  /** Какому залу принадлежит участок карты вместе с проходами: от этого зависит, как он выглядит. */
+  zones?: { x: number; z: number; w: number; h: number; hall: number }[]
+}
+
+/** На какой уровень похоже это место: на последнем уровне у каждого зала свой вид. */
+export function lookAt(level: Level, x: number, z: number): LevelId {
+  return level.halls?.[zoneAt(level, x, z)].look ?? level.id
+}
+/** Номер зала, которому принадлежит место; без залов — 0. */
+export function zoneAt(level: Level, x: number, z: number): number {
+  const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL)
+  return level.zones?.find((o) => cx >= o.x && cx < o.x + o.w && cz >= o.z && cz < o.z + o.h)?.hall ?? 0
 }
 
 export const CRYSTAL_RADIUS = 0.75
@@ -157,7 +173,7 @@ export const rewards = {
 } satisfies Record<Reward['id'], Reward>
 
 /** Мини-боссы: видны их полоски здоровья, метеор их не убивает, а толпа и взрывы не сдвигают. */
-export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon', 'tank', 'hulk']
+export const BOSSES: EnemyKind[] = ['arachnid', 'brute', 'gorgon', 'tank', 'hulk', 'santa']
 
 /** Сколько гоблинов стоит вокруг портала сверх обычных стай. */
 const GATE_GOBLINS = 18

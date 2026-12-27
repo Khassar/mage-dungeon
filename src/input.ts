@@ -11,12 +11,16 @@ export class Controls {
   onRestart = () => {}
   onToggleView = () => {}
   onMute = () => {}
+  /** Цифра: номер карточки в открытом окне. */
   onDigit = (_n: number) => {}
+  /** F1…F7 для проверки: сразу на этот уровень. */
+  onLevel = (_n: number) => {}
   onEscape = () => {}
   onMap = () => {}
   onNextSound = () => {}
+  /** F10 для проверки: всё, что герой собрал бы на прошлых уровнях. */
   onCatchUp = () => {}
-  /** O: прокачать все заклинания до предела. */
+  /** F9 для проверки: прокачать все заклинания до предела. */
   onMaxOut = () => {}
   private keys = new Set<string>()
   /** Нажатое с прошлого шага: короткое касание не потеряется, даже если кадр был долгим. */
@@ -31,13 +35,15 @@ export class Controls {
   constructor(canvas: HTMLElement) {
     addEventListener('keydown', (e) => {
       this.keys.add(e.code)
+      // Служебные клавиши браузер не должен понимать по-своему: F5 перезагрузила бы страницу. В описании их нет нарочно.
+      const secret = /^F([1-7]|9|10)$/.exec(e.code), plain = !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
+      if (secret && plain) e.preventDefault()
       if (!e.repeat && this.onKey(e.code)) { e.preventDefault(); return }
+      if (secret && plain && !e.repeat) { const n = +secret[1]; if (n === 9) this.onMaxOut(); else if (n === 10) this.onCatchUp(); else this.onLevel(n) }
       if ((e.code === 'Enter' || e.code === 'NumpadEnter') && !e.repeat) this.onRestart()
       if (e.code === 'KeyV' && !e.repeat) this.onToggleView()
       if (e.code === 'KeyM' && !e.repeat) this.onMute()
       if (e.code === 'KeyG' && !e.repeat) this.onNextSound()
-      if (e.code === 'KeyO' && !e.repeat && !e.metaKey && !e.ctrlKey) this.onMaxOut()
-      if (e.code === 'KeyP' && !e.repeat && !e.metaKey && !e.ctrlKey) this.onCatchUp()
       if (e.code === 'Escape' && !e.repeat) this.onEscape()
       if (e.code === 'Tab') { e.preventDefault(); if (!e.repeat) this.onMap() }
       const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)

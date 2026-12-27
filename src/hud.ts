@@ -261,9 +261,10 @@ export class Hud {
     bar('shield', Math.ceil(p.shield), S.shield.capacity)
     if (this.shownDifficulty !== world.difficulty) { this.shownDifficulty = world.difficulty; $('difficulty').textContent = DIFFICULTY[world.difficulty].name }
     const { total } = world
-    $('foes').textContent = `Врагов убито: ${total - world.alive} / ${total}`
-    const left = world.obelisks.filter((o) => !o.used).length, springs = world.sources.length, hell = world.level.springs.length > 0
-    $('shrines').textContent = [springs ? `${world.level.eggs ? 'Гнёзд' : 'Источников'} осталось: ${springs}` : '', left ? `${hell ? 'Улучшений ждёт' : 'Обелисков осталось'}: ${left}` : ''].filter(Boolean).join(' · ')
+    const { halls } = world.level
+    $('foes').textContent = halls && world.hall >= 0 ? `Зал ${world.hall + 1} из ${halls.length}. Врагов осталось: ${world.hallLeft}` : `Врагов убито: ${total - world.alive} / ${total}`
+    const left = world.obelisks.filter((o) => !o.used && world.reached(o)).length, sources = world.sources.filter((o) => world.reached(o)), springs = sources.length, hell = world.level.springs.length > 0
+    $('shrines').textContent = [springs ? `${springs && world.nested(sources[0].spring) ? 'Гнёзд' : 'Источников'} осталось: ${springs}` : '', left ? `${hell ? 'Улучшений ждёт' : 'Обелисков осталось'}: ${left}` : ''].filter(Boolean).join(' · ')
 
     // Шторка закрывает умение, пока оно не остыло или пока не накопилась мана.
     const skill = (id: string, cost: number, cd = 0, full = 1, active = false) => {

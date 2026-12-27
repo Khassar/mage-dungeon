@@ -128,8 +128,8 @@ export class Minimap {
       g.stroke()
       g.fill()
     }
-    for (const o of world.obelisks) if (!o.used) point(o, '#c58cff')
-    for (const o of world.sources) point(o, '#ff4a2a')
+    for (const o of world.obelisks) if (!o.used && world.reached(o)) point(o, '#c58cff')
+    for (const o of world.sources) if (world.reached(o)) point(o, '#ff4a2a')
     for (const g of shut) point(g, '#ff3a5a')
 
     // Стрелка героя показывает, куда он смотрит.

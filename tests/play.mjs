@@ -69,7 +69,7 @@ await page.keyboard.press('e', { delay: 400 })
 await until('game.world.player.meteorCd > 0')
 await until('game.sfx.played.meteor_fall && game.sfx.played.meteor_hit')
 await page.evaluate(`(() => { const w = game.world, p = w.player; w.orbs.push({ id: 5000, kind: 'fire', x: p.x + 1, z: p.z, t: 0 }) })()`)
-await until(`game.world.player.orbs.fire === 1 && document.getElementById('power').textContent === 'Фаербол +2%' && document.querySelector('.note.fire')?.textContent === '+2% к силе фаербола'`)
+await until(`game.world.player.orbs.fire === 1 && document.getElementById('power').textContent === 'Фаербол +1%' && document.querySelector('.note.fire')?.textContent === '+1% к силе фаербола'`)
 await until('game.sfx.played.power_up')
 console.log('струя, метеор, сфера: ok')
 // Посреди игры ни R, ни Enter уровень не сбрасывают.
@@ -106,7 +106,7 @@ console.log('направления в обоих ракурсах: ok')
 
 await page.goto('http://localhost:5173/?manual')
 await page.waitForFunction('window.game')
-for (const level of ['dungeon', 'jungle', 'ship', 'hell', 'city', 'hive']) console.log(`стоимость, ${level}:`, await page.evaluate((level) => {
+for (const level of ['dungeon', 'jungle', 'ship', 'hell', 'city', 'hive', 'gauntlet']) console.log(`стоимость, ${level}:`, await page.evaluate((level) => {
   window.game.start(level)
   const G = window.game, w = G.world, g = w.level.grid
   w.enemies.forEach((e) => { e.state = 'chase' })

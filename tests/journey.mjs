@@ -39,11 +39,11 @@ await page.keyboard.press('Shift')
 await until('Math.hypot(game.world.player.x - 26, game.world.player.z - 121) > 1.5 && game.world.player.mana < 100 && game.sfx.played.portal_enter')
 console.log('телепорт: ok')
 await page.evaluate('game.world.player.orbs.fire = 1')
-await page.keyboard.press('2')
+await page.keyboard.press('F2')
 await until(`game.world.level.id === 'jungle' && game.world.player.orbs.fire === 1 && game.world.player.items.length === 0`)
-await page.keyboard.press('1')
+await page.keyboard.press('F1')
 await until(`game.world.level.id === 'dungeon' && game.world.player.orbs.fire === 1`)
-console.log('выбор уровня цифрами: ok')
+console.log('выбор уровня клавишами F1–F7: ok')
 
 // Обелиск: игра встаёт на паузу, выбор мышью и цифрой, повторно не открывается.
 const toObelisk = (i) => page.evaluate(`(() => { const w = game.world, p = w.player, o = w.obelisks[${i}]; w.enemies.forEach((e) => { if (Math.hypot(e.x - o.x, e.z - o.z) < 45) e.state = 'dead' }); p.x = p.px = o.x; p.z = p.pz = o.z + 2.5 })()`)
@@ -117,7 +117,7 @@ await page.evaluate(`(() => { const w = game.world, a = w.level.ambushes[0]; w.e
 await until('game.world.alive > 20 && game.sfx.played.ambush')
 await page.evaluate('Object.assign(game.world.player, { hp: 100, x: game.world.gate.x, z: game.world.gate.z })')
 await until(`game.world.level.id === 'ship' && game.world.player.items.length === 1`)
-await page.keyboard.press('2')
+await page.keyboard.press('F2')
 await until(`game.world.level.id === 'jungle'`)
 console.log('засада и портал посреди карты: ok')
 

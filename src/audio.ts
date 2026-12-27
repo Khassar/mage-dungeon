@@ -92,6 +92,10 @@ const SETS = {
   egg_burst: { takes: 2, gain: 0.95 },
   nest: { takes: 1, gain: 0.95 },
   hive: { takes: 1, gain: 0.22 },
+  santa: { takes: 2, gain: 1.1 },
+  santa_death: { takes: 1, gain: 1.2 },
+  gift: { takes: 2, gain: 0.95 },
+  gauntlet: { takes: 1, gain: 0.22 },
 } as const
 
 export type Sound = keyof typeof SETS

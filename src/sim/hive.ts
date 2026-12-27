@@ -98,7 +98,7 @@ export function buildHive(): Level {
   const around = (name: string, p: { x: number; z: number }, half: number, tint: number): Room => ({ name, x: Math.round(p.x / CELL) - half, z: Math.round(p.z / CELL) - half, w: half * 2, h: half * 2, tint })
   const dens3 = nests.map((n, i) => around(['Первое гнездо', 'Второе гнездо', 'Третье гнездо'][i], n, 4, 0x5a4664))
   return {
-    id: 'hive', name: 'Улей', cleared: 'Улей уничтожен', next: null, eggs: true,
+    id: 'hive', name: 'Улей', cleared: 'Улей уничтожен', next: 'gauntlet', eggs: true,
     grid, rooms: [...dens3, around('Логово', center, 10, 0x604a62)], props, torches: [], lamps, vents: [], crystals: crystals.map(({ x, z }) => ({ x, z })), obelisks: [],
     springs: nests.map((n, i) => ({ x: n.x, z: n.z, room: dens3[i] })), pools: [], ambushes: [], puddles: [], gate: center, colliders, blocked, spawn: { x: spawn.x, z: spawn.z }, enemies, chests: [],
   }

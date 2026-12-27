@@ -5,19 +5,19 @@ import { page, until, text, learned, finish } from './page.mjs'
 await learned('Огненное дыхание')
 await page.evaluate(`game.start('city', { ...game.world.carry, levels: { fireball: 1, flame: 1, meteor: 1, lightning: 1, shield: 1, teleport: 1, hydra: 1, globe: 1 } })`)
 await until('game.sfx.played.city')
-// P выдаёт бонусы прошлых уровней: вещи на герое, полные шкалы; второе нажатие ничего не меняет.
+// F10 выдаёт бонусы прошлых уровней: вещи на герое, полные шкалы; второе нажатие ничего не меняет.
 await page.evaluate('window.saved = game.world.carry')
 await page.evaluate(`game.start('city')`)
-await page.keyboard.press('p')
+await page.keyboard.press('F10')
 await until(`document.querySelectorAll('#items span').length === 3 && document.getElementById('health-text').textContent === '240 / 240' && game.world.player.levels.lightning > 0`)
-await page.keyboard.press('p')
+await page.keyboard.press('F10')
 await page.waitForTimeout(300)
 assert.ok(await page.evaluate('game.world.maxHp === 240 && game.world.player.items.length === 3'))
 await page.evaluate(`game.world.hurtPlayer(1e6, 0, { x: 0, z: 0 })`)
 await until('game.world.player.dead')
 await page.keyboard.press('Enter')
 await until('!game.world.player.dead && game.world.maxHp === 240 && game.world.player.items.length === 3')
-console.log('бонусы прошлых уровней по P: ok')
+console.log('бонусы прошлых уровней по F10: ok')
 await page.evaluate(`game.start('city', saved)`)
 assert.equal(await page.evaluate('[...new Set(game.world.enemies.map((e) => e.kind))].sort().join()'), 'sergeant,tank,trooper,turret')
 // Уличные патрули убираем: проверяем дверь отдельно.

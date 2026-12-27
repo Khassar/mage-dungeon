@@ -21,6 +21,12 @@ const HELP = `
   }
   // Ждать, пока верно условие, не рисуя кадры.
   const wait = (on, max) => { for (let i = 0; i < max && on(); i++) G.world.step(1 / 60, { moveX: 0, moveZ: 0, aimX: G.world.player.x, aimZ: G.world.player.z + 5, fire: false, flame: false }) }
+  // Последний уровень: hall(n) — герой у ворот зала n, все прежние залы пройдены.
+  const hall = (n, dx = 7, dz = 5) => {
+    G.start('gauntlet'); const w = G.world, L = w.level
+    w.enemies = w.enemies.filter((e) => e.hall >= n); w.hall = n; for (let i = 0; i <= n; i++) { const b = L.barriers[i]; w.barriers[i].t = 99; L.grid.carve(b.x, b.z, b.w, b.h) } L.grid.finalize(); w.rebuildObstacles()
+    const h = L.halls[n]; G.view.setWorld(w); stand((h.x + h.w / 2) * 2 + dx, (h.z + h.h / 2) * 2 + dz); return w
+  }
   const ring = (kind, n, r, from = 0, arc = 6.283) => Array.from({ length: n }, (_, i) => [kind, Math.sin(from + (i / n) * arc) * (r + (i % 3)), Math.cos(from + (i / n) * arc) * (r + (i % 3))])
 `
 const SCENES = {
@@ -126,16 +132,16 @@ const SCENES = {
   plaza: `G.start('city'); const w = G.world, t = w.enemies.find((e) => e.kind === 'tank'); w.enemies = w.enemies.filter((e) => e.kind === 'tank' || (e.kind === 'turret' && Math.hypot(e.x - t.x, e.z - t.z) < 40)); G.view.setWorld(w); w.player.armor = 1; stand(94, 62); G.run(9, 14); G.run(0.3, 8)`,
   cityport: `G.start('city'); stand(172, 100); G.run(0.8, 20)`,
   citymap: `G.start('city'); const w = G.world, g = w.level.grid; w.enemies.length = 1; for (let c = 0; c < g.w * g.h; c++) if (!w.level.blocked[c] && !w.explored[c]) { w.explored[c] = 1; w.seen.push(c) } key('Tab'); G.run(0.3, 5)`,
-  citygift: `G.fresh('city', { ...G.world.carry, levels: { fireball: 1, flame: 0, meteor: 0, lightning: 0, shield: 1, teleport: 1, hydra: 0, globe: 0 } }); G.run(0.3, 3); key('KeyP'); G.run(0.6, 8)`,
+  citygift: `G.fresh('city', { ...G.world.carry, levels: { fireball: 1, flame: 0, meteor: 0, lightning: 0, shield: 1, teleport: 1, hydra: 0, globe: 0 } }); G.run(0.3, 3); key('F10'); G.run(0.6, 8)`,
   // Модели вблизи: робот спереди и сбоку, сержант рядом с солдатами.
   tankclose: `G.start('city'); const w = G.world, t = w.enemies.find((e) => e.kind === 'tank'); w.enemies = [t]; G.view.setWorld(w); stand(t.x + 1, t.z + 6); w.step = () => {}; t.state = 'chase'; t.rot = 0.5; for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(0.8, 10)`,
   tankside: `G.start('city'); const w = G.world, t = w.enemies.find((e) => e.kind === 'tank'); w.enemies = [t]; G.view.setWorld(w); stand(t.x + 3, t.z + 5); w.step = () => {}; t.state = 'chase'; t.rot = -1; for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(0.8, 10)`,
   sergeants: `G.start('city'); stand(31, 78); foes([['trooper', -3.4, -1.4], ['sergeant', -0.6, -3], ['sergeant', 2.6, -1.4], ['trooper', 3.4, 1.4]]); const w = G.world; w.step = () => {}; w.enemies.forEach((e, i) => { e.state = 'recover'; e.shield = 0; e.rot = [0.6, 0.7, 0, 1.4][i] }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(0.8, 10)`,
   // Гидра вблизи и в бою, вещи на герое, карточка с двумя подарками, окно обелиска с семью заклинаниями.
   hydra: `G.start('dungeon', { ...G.world.carry, levels: { ...G.world.carry.levels, hydra: 1, globe: 1 } }); foes([['skeleton', 7, -6], ['skeleton', 8, -4]]); G.world.enemies.forEach((e) => { e.hp = 1e6 }); G.run(0.05); G.world.castHydra({ aimX: ${X} + 3, aimZ: ${Z} - 1 }); for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(0.72, 30)`,
-  hydras: `G.start('city'); key('KeyP'); stand(31, 78); foes(ring('trooper', 24, 13, 0.6, 3)); G.world.player.hp = 1e6; for (const [x, z] of [[-4, -3], [5, -2], [0, 5]]) { G.world.castHydra({ aimX: 31 + x, aimZ: 78 + z }); G.run(0.2, 4) }; G.run(1.3, 30)`,
-  gifts: `G.fresh('city', { ...G.world.carry }); key('KeyP'); G.world.enemies.length = 1; G.view.setWorld(G.world); G.world.player.rot = 0; for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.world.step = () => {}; G.run(1.5, 20); G.world.player.rot = 0.6; G.run(1, 20)`,
-  giftsback: `G.fresh('city', { ...G.world.carry }); key('KeyP'); G.world.enemies.length = 1; G.view.setWorld(G.world); stand(40, 78); G.world.player.rot = 3.6; for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.world.step = () => {}; G.run(2.5, 20)`,
+  hydras: `G.start('city'); key('F10'); stand(31, 78); foes(ring('trooper', 24, 13, 0.6, 3)); G.world.player.hp = 1e6; for (const [x, z] of [[-4, -3], [5, -2], [0, 5]]) { G.world.castHydra({ aimX: 31 + x, aimZ: 78 + z }); G.run(0.2, 4) }; G.run(1.3, 30)`,
+  gifts: `G.fresh('city', { ...G.world.carry }); key('F10'); G.world.enemies.length = 1; G.view.setWorld(G.world); G.world.player.rot = 0; for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.world.step = () => {}; G.run(1.5, 20); G.world.player.rot = 0.6; G.run(1, 20)`,
+  giftsback: `G.fresh('city', { ...G.world.carry }); key('F10'); G.world.enemies.length = 1; G.view.setWorld(G.world); stand(40, 78); G.world.player.rot = 3.6; for (let i = 0; i < 3; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.world.step = () => {}; G.run(2.5, 20)`,
   giftcard: `document.getElementById('card').style.transition = 'none'; G.start('dungeon', { ...G.world.carry }); G.world.enemies.forEach((e) => { e.state = 'dead' }); G.run(0.5, 3)`,
   lessonhydra: `G.fresh('ship', { ...G.world.carry, levels: { fireball: 1, flame: 1, meteor: 1, lightning: 1, shield: 1, teleport: 1, hydra: 0, globe: 0 } }); G.world.enemies.forEach((e) => { e.state = 'dead' }); G.run(0.1, 3)`,
   choice8: `G.start('dungeon', { ...G.world.carry, levels: { fireball: 1, flame: 1, meteor: 1, lightning: 1, shield: 1, teleport: 1, hydra: 1, globe: 1 } }); G.hud.choose(G.world, () => {}); G.run(0.1, 1)`,
@@ -162,6 +168,22 @@ const SCENES = {
   lair: `G.start('hive'); const w = G.world, near = (x, z, r) => w.enemies.filter((e) => Math.hypot(e.x - x, e.z - z) < r); const g = w.level.gate; w.enemies = near(g.x, g.z, 24).filter((e) => e.kind === 'hulk'); G.view.setWorld(w); stand(g.x + 1, g.z + 5); w.step = () => {}; G.run(0.8, 20)`,
   hiveport: `G.start('hive'); const w = G.world, near = (x, z, r) => w.enemies.filter((e) => Math.hypot(e.x - x, e.z - z) < r); const g = w.level.gate; w.enemies.forEach((e) => { e.state = 'dead' }); stand(g.x + 4, g.z + 8); G.run(3.4, 40)`,
   hivemap: `G.start('hive'); const w = G.world, near = (x, z, r) => w.enemies.filter((e) => Math.hypot(e.x - x, e.z - z) < r); const g = w.level.grid; for (let c = 0; c < g.w * g.h; c++) if (!w.level.blocked[c] && !w.explored[c]) { w.explored[c] = 1; w.seen.push(c) } key('Tab'); G.run(0.3, 5)`,
+  gate1: `G.start('gauntlet'); G.run(0.8, 20)`,
+  hall1: `const w = hall(0); G.run(0.6, 12)`,
+  hall2: `const w = hall(1); G.run(0.6, 12)`,
+  hall3: `const w = hall(2); G.run(0.6, 12)`,
+  hall4: `const w = hall(3); G.run(0.6, 12)`,
+  hall5: `const w = hall(4); G.run(0.6, 12)`,
+  hall6: `const w = hall(5); G.run(0.6, 12)`,
+  hall7: `const w = hall(6); G.run(0.6, 12)`,
+  santa: `const w = hall(6, 6, 12), s = w.enemies.find((e) => e.kind === 'santa'); w.enemies = [s]; G.view.setWorld(w); stand(s.x + 1, s.z + 4.5); w.step = () => {}; s.state = 'chase'; s.rot = 0.3; for (let i = 0; i < 2; i++) document.getElementById('view').dispatchEvent(new WheelEvent('wheel', { deltaY: -400 })); G.run(1, 20)`,
+  santafight: `const w = hall(6, 6, 12), s = w.enemies.find((e) => e.kind === 'santa'); w.enemies = [s]; G.view.setWorld(w); stand(s.x + 5, s.z + 6); wait(() => !w.eggs.length, 1500); G.run(0.5, 12)`,
+  santaspray: `const w = hall(6, 6, 12), s = w.enemies.find((e) => e.kind === 'santa'); w.enemies = [s]; G.view.setWorld(w); stand(s.x + 5, s.z + 6); w.player.orbs.life = 1e5; w.player.hp = 1e5; wait(() => s.state !== 'burst', 3000); G.run(1.1, 30)`,
+  santadead: `const w = hall(6, 6, 12), s = w.enemies.find((e) => e.kind === 'santa'); w.enemies = [s]; G.view.setWorld(w); stand(s.x + 5, s.z + 6); G.run(0.2, 3); s.shield = 0; w.hurtEnemy(s, 1e6, 0, 0); G.run(0.5, 12)`,
+  fir: `const w = hall(6), f = w.level.props.find((p) => p.model === 'fir'); w.enemies.length = 1; G.view.setWorld(w); stand(f.x + (f.x > 68 ? -4 : 4), f.z + 3); G.run(0.8, 12)`,
+  gate2: `const w = hall(0), b = w.level.barriers[1]; w.enemies = w.enemies.filter((e) => e.hall > 0); G.view.setWorld(w); stand(b.x * 2 - 4.5, (b.z + b.h / 2) * 2 + 1); G.run(0.5, 12)`,
+  gate2open: `const w = hall(0), b = w.level.barriers[1]; w.enemies = w.enemies.filter((e) => e.hall > 0); G.view.setWorld(w); stand(b.x * 2 - 3, (b.z + b.h / 2) * 2 + 1); G.run(1.9, 40)`,
+  gauntletmap: `const w = hall(6), g = w.level.grid; w.enemies.length = 1; for (let c = 0; c < g.w * g.h; c++) if (!w.level.blocked[c] && !w.explored[c]) { w.explored[c] = 1; w.seen.push(c) } key('Tab'); G.run(0.3, 5)`,
   swarm: `G.start('jungle'); foes([...ring('snake', 26, 7), ...ring('reptile', 5, 6)]); G.run(0.5, 24); G.world.castMeteor({ aimX: G.world.player.x + 5, aimZ: G.world.player.z }); G.run(1.2, 30)`,
 }
 const names = process.argv.slice(2)

@@ -4,8 +4,9 @@ import { FIRST_LEVELS, LEARNED, MAX_LEVEL, SPELLS, SPELL_IDS, foundBy, spellsAt,
 import { buildShip } from './ship.ts'
 import { buildHell } from './hell.ts'
 import { buildCity } from './city.ts'
+import { buildGauntlet } from './gauntlet.ts'
 import { buildHive } from './hive.ts'
-import { BOSSES, LEVELS, buildDungeon, type Collider, type EnemyKind, type Level, type LevelId, type Reward } from './level.ts'
+import { BOSSES, LEVELS, buildDungeon, zoneAt, type Collider, type EnemyKind, type Level, type LevelId, type Reward, type Room } from './level.ts'
 
 /** Все числа баланса в одном месте. */
 export const TUNING = {
@@ -27,7 +28,7 @@ export const TUNING = {
   puddle: { slow: 0.5 },
   loot: { chestHp: 45, chestRadius: 0.8, appear: 0.7, magnet: 5, pickup: 0.95 },
   /** Что даёт одна сфера: доля к силе фаербола, единицы к запасу маны, доля к скорости её восстановления, единицы к здоровью. */
-  orb: { fire: 0.02, mana: 3, regen: 0.02, life: 10 },
+  orb: { fire: 0.01, mana: 3, regen: 0.02, life: 10 },
   /** Обелиск открывается, если calm секунд рядом (ближе danger) никто не нападает. */
   obelisk: { range: 3.4, spring: 4.2, calm: 0.5, danger: 20 },
   /** Когда врагов почти не осталось, последние сами идут к герою: искать их по всей карте скучно. */
@@ -129,6 +130,11 @@ export const TUNING = {
       hp: 5000, radius: 1.7, walk: 1.6, run: 4.8, sight: 27, react: 0.15, forget: 14, alertRadius: 13,
       range: 27, windup: 0.75, recover: 0.8, reach: 4.4, damage: 70, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
     },
+    // Механический Санта, последний босс: damage — один ёлочный шар. Повадки и поле — в TUNING.santa.
+    santa: {
+      hp: 50000, radius: 2.3, walk: 2.2, run: 5.4, sight: 90, react: 0, forget: 0, alertRadius: 0,
+      range: 60, windup: 0.8, recover: 1.1, reach: 5.8, damage: 24, stagger: 0, push: 0, loot: true, poise: true, poison: 0,
+    },
     // Источник: стоит на месте. Числа — в TUNING.source.
     source: {
       hp: 2400, radius: 1.35, walk: 0, run: 0, sight: 0, react: 0, forget: 0, alertRadius: 0,
@@ -163,7 +169,7 @@ export const TUNING = {
   /** Дверь распахивается, когда герой ближе range; из неё выбегают troopers солдат и sergeants сержантов, по одному через every. */
   door: { range: 11, troopers: 20, sergeants: 2, every: 0.12, dash: 0.75 },
   /** Подкрепления на площади: каждые every секунд из очередной двери выбегают squad бойцов, пока их не наберётся brood; sergeants из них — сержанты. */
-  barracks: { first: 5, every: 3.5, squad: 8, sergeants: 2, brood: 32 },
+  barracks: { doors: 4, first: 5, every: 3.5, squad: 8, sergeants: 2, brood: 32 },
   /** Ворота: с какого расстояния открываются и сколько секунд разъезжаются. */
   barrier: { range: 3.4, slide: 1.1 },
   /** Веер: сразу count снарядов в разные стороны, между соседними — угол spread. */
@@ -180,6 +186,15 @@ export const TUNING = {
   hulk: { every: 3.5, brood: 60, miss: 2.2 },
   /** Гнездо просыпается, когда герой ближе wake: сразу first яиц вокруг себя, потом по одному раз в every секунд, пока живых меньше brood. */
   nest: { hp: 4800, wake: 17, first: 3, every: 3, brood: 60, min: 4.5, max: 10.5 },
+  /**
+   * Санта. shield — поле, как у мини-босса. По очереди кидает gifts подарков (каждый лежит fuse секунд и взрывается: blow — урон ближе blast)
+   * и ring секунд сыплет ёлочными шарами: count штук во все стороны каждые every секунд, каждый круг повёрнут на twist. Вплотную топает: stomp.
+   * На половине здоровья злится: подарков rage, а передышки короче в haste раз.
+   */
+  santa: { shield: 20000, calm: 8, refill: 600, wake: 2.4, turn: 2.6, gifts: 5, rage: 9, fuse: 1.1, blast: 3.4, blow: 45, spread: 9, ring: 1.9, every: 0.27, count: 14, twist: 0.17, stomp: 60, haste: 0.55 },
+  bauble: { speed: 12, radius: 0.36, life: 2.8, lead: 0, close: 0 },
+  /** Залы последнего уровня: за сколько секунд просыпается вся толпа, через сколько уходят в землю тела и с какого расстояния закрытые ворота напоминают, кто ещё жив. */
+  halls: { rouse: 1.6, bury: 7, warn: 5 },
   /** Прыжок большого ксеноморфа: windup — сколько он приседает, предупреждая. */
   brute: { leap: { min: 4, max: 12, windup: 0.55, speed: 19, cooldown: 3.5, reach: 2.9 } },
   /** Сколько обычных сфер остаётся от мини-босса; к ним всегда добавляется одна сфера здоровья. */
@@ -244,6 +259,8 @@ export interface Enemy extends Body {
   shield: number; sinceHurt: number
   /** Номер источника: у самого источника и у тех, кого он породил; у вылупившихся из яиц громилы — BROOD + его номер; у остальных -1. */
   spring: number
+  /** Зал, в котором враг ждёт героя; -1 — на уровне нет залов. */
+  hall: number
 }
 /** Сторона квадрата, по которым раскладывается толпа, чтобы искать соседей. */
 const CROWD = 5
@@ -255,14 +272,14 @@ export const heavy = (kind: EnemyKind) => boss(kind) || kind === 'source' || kin
 /** Железо в счёт врагов не идёт: источники и турели. */
 const counted = (e: Enemy) => e.kind !== 'source' && e.kind !== 'turret'
 /** Силовое поле врага этого вида, если оно ему положено. */
-export const fieldOf = (kind: EnemyKind): { shield: number; calm: number; refill: number } | null => kind === 'arachnid' ? TUNING.arachnid : kind === 'sergeant' ? TUNING.fields.sergeant : null
-export type Shot = 'acid' | 'fire' | 'plasma' | 'arrow' | 'bullet' | 'shell' | 'spine'
-export const SHOTS = { spine: TUNING.spine, arrow: TUNING.arrow, acid: TUNING.acid, fire: TUNING.impFire, plasma: TUNING.plasma, bullet: TUNING.bullet, shell: TUNING.shell }
+export const fieldOf = (kind: EnemyKind): { shield: number; calm: number; refill: number } | null => kind === 'arachnid' ? TUNING.arachnid : kind === 'santa' ? TUNING.santa : kind === 'sergeant' ? TUNING.fields.sergeant : null
+export type Shot = 'acid' | 'fire' | 'plasma' | 'arrow' | 'bullet' | 'shell' | 'spine' | 'bauble'
+export const SHOTS = { bauble: TUNING.bauble, spine: TUNING.spine, arrow: TUNING.arrow, acid: TUNING.acid, fire: TUNING.impFire, plasma: TUNING.plasma, bullet: TUNING.bullet, shell: TUNING.shell }
 /** Врага нет на поле: он мёртв или ещё сидит в шахте. */
 export const absent = (e: Enemy) => e.state === 'dead' || e.state === 'hidden'
 export interface Spit { id: number; shot: Shot; damage: number; poison: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number }
-/** Яйцо летит из (fromX, fromZ) в (x, z) за flight секунд. left — сколько грызунов ещё не вылезло, -1 — не взорвалось; owner — чей это выводок. */
-export interface Egg { id: number; x: number; z: number; fromX: number; fromZ: number; t: number; flight: number; left: number; owner: number }
+/** Яйцо летит из (fromX, fromZ) в (x, z) за flight секунд. left — сколько грызунов ещё не вылезло, -1 — не взорвалось; owner — чей это выводок; gift — это подарок Санты: внутри только взрывчатка. */
+export interface Egg { id: number; x: number; z: number; fromX: number; fromZ: number; t: number; flight: number; left: number; owner: number; gift?: true }
 export interface Fireball { id: number; x: number; z: number; px: number; pz: number; dx: number; dz: number; life: number; damage: number; splash: number; splashRadius: number }
 /** t — сколько гидра уже живёт, wait — сколько осталось до выстрела, rot — куда смотрят головы. */
 export interface Hydra { id: number; x: number; z: number; t: number; wait: number; rot: number }
@@ -293,7 +310,7 @@ export type GameEvent =
   | { type: 'bossShield'; id: number; broken: boolean; dx: number; dz: number }
   | { type: 'stomp'; id: number; x: number; z: number }
   /** Яйцо упало; взорвалось. */
-  | { type: 'eggLand' | 'eggBurst'; x: number; z: number }
+  | { type: 'eggLand' | 'eggBurst'; gift: boolean; x: number; z: number }
   /** Источник: проснулся, породил врага id, разрушен. bury — тело порождённого врага убрано с поля. */
   | { type: 'sourceWake' | 'sourceHit' | 'sourceBreak'; id: number }
   | { type: 'spawn' | 'bury'; id: number }
@@ -301,6 +318,10 @@ export type GameEvent =
   /** Дверь распахнулась; ворота поехали в стороны; турель поднимается; босс проснулся, навёл лазер, выстрелил. */
   | { type: 'doorOpen' | 'gateOpen'; index: number; x: number; z: number }
   | { type: 'turretRise' | 'bossWake' | 'aim' | 'shell'; id: number }
+  /** Зал открыт, и его толпа пошла на героя; ворота не открываются: в пройденных залах ещё left врагов; зал зачищен. */
+  | { type: 'hallStart'; index: number }
+  | { type: 'gateLocked'; left: number }
+  | { type: 'hallClear'; index: number }
   /** Засада: земля вокруг героя расступается. */
   | { type: 'ambush'; x: number; z: number }
   /** Герой впервые увидел портал посреди карты. */
@@ -351,7 +372,7 @@ function byPlace(list: Collider[]) {
   return map
 }
 
-const BUILD: Record<LevelId, () => Level> = { dungeon: buildDungeon, jungle: buildJungle, ship: buildShip, hell: buildHell, city: buildCity, hive: buildHive }
+const BUILD: Record<LevelId, () => Level> = { dungeon: buildDungeon, jungle: buildJungle, ship: buildShip, hell: buildHell, city: buildCity, hive: buildHive, gauntlet: buildGauntlet }
 
 /** Уровни сложности: во сколько раз больше здоровья у врагов (hp), крепче их силовые поля (shield) и больнее они бьют (damage). */
 export const DIFFICULTY = {
@@ -395,6 +416,10 @@ export class World {
   /** Двери: открыта ли, кто ещё не выбежал. Ворота: сколько секунд открываются, -1 — закрыты. */
   doors: { open: boolean; squad: EnemyKind[]; clock: number }[]
   barriers: { t: number }[]
+  /** Последний зал, куда герой открыл ворота, и зачищен ли он; -1 — ещё ни один. */
+  hall = -1
+  private hallDone = true
+  private lockClock = 0
   private barracksClock = 0
   private nextBarrack = 0
   /** Какие засады уже сработали и сколько врагов ещё вылезает. */
@@ -447,7 +472,8 @@ export class World {
     this.player.mana = this.maxMana
     this.player.hp = this.maxHp
     this.enemies = this.level.enemies.map(({ x, z, kind, vent }) => this.make(kind, x, z, vent))
-    this.level.springs.forEach((s, i) => this.enemies.push({ ...this.make('source', s.x, s.z), state: 'dormant', spring: i, rot: 0 }))
+    this.level.springs.forEach((s, i) => this.enemies.push({ ...this.make('source', s.x, s.z), state: 'dormant', spring: i, rot: 0, hp: this.hpAt('source', i) }))
+    if (this.level.halls) for (const e of this.enemies) e.hall = zoneAt(this.level, e.x, e.z)
     this.explored = new Uint8Array(this.level.grid.w * this.level.grid.h)
     this.flow = new Int32Array(this.level.grid.w * this.level.grid.h)
     this.blocked = this.level.blocked
@@ -559,16 +585,19 @@ export class World {
   }
 
   /** Полное здоровье врага на выбранной сложности. */
-  fullHp(kind: EnemyKind) { return (kind === 'source' && this.level.eggs ? TUNING.nest.hp : TUNING.enemies[kind].hp) * DIFFICULTY[this.difficulty].hp }
+  fullHp(e: Pick<Enemy, 'kind' | 'spring'>) { return this.hpAt(e.kind, e.spring) }
+  private hpAt(kind: EnemyKind, spring = -1) { return (kind === 'source' && this.nested(spring) ? TUNING.nest.hp : TUNING.enemies[kind].hp) * DIFFICULTY[this.difficulty].hp }
+  /** Этот источник — гнездо: он не рождает врагов сам, а вышвыривает яйца. */
+  nested(spring: number) { return !!this.level.eggs || !!this.level.springs[spring]?.nest }
 
   /** Полное силовое поле врага на выбранной сложности; 0 — поля нет. */
   fullShield(kind: EnemyKind) { return (fieldOf(kind)?.shield ?? 0) * DIFFICULTY[this.difficulty].shield }
 
   private make(kind: EnemyKind, x: number, z: number, vent = -1): Enemy {
     return {
-      id: this.nextId++, kind, burn: 0, shock: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: this.fullHp(kind),
-      state: vent >= 0 || kind === 'turret' ? 'hidden' : kind === 'tank' ? 'dormant' : kind === 'xeno' ? 'lurk' : 'idle', timer: 1 + this.rand() * 4, vent, awake: false, wait: this.rand() * 0.9, path: [], leapCd: 0, span: 1, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
-      shield: this.fullShield(kind), sinceHurt: 99, spring: -1,
+      id: this.nextId++, kind, burn: 0, shock: 0, x, z, px: x, pz: z, vx: 0, vz: 0, rot: this.rand() * Math.PI * 2, hp: this.hpAt(kind),
+      state: vent >= 0 || kind === 'turret' ? 'hidden' : kind === 'tank' || kind === 'santa' ? 'dormant' : kind === 'xeno' ? 'lurk' : 'idle', timer: 1 + this.rand() * 4, vent, awake: false, wait: this.rand() * 0.9, path: [], leapCd: 0, span: 1, unseen: 0, homeX: x, homeZ: z, tx: x, tz: z,
+      shield: this.fullShield(kind), sinceHurt: 99, spring: -1, hall: this.level.halls ? this.hall : -1,
     }
   }
 
@@ -587,7 +616,11 @@ export class World {
   get alive() { return this.enemies.reduce((n, e) => n + (e.state === 'dead' || !counted(e) ? 0 : 1), 0) }
   /** Сколько врагов было всего, вместе с порождёнными источниками. */
   /** Ворота, которые ещё закрыты. */
-  get gates() { return (this.level.barriers ?? []).map((g) => ({ x: (g.x + g.w / 2) * CELL, z: (g.z + g.h / 2) * CELL })).filter((_, i) => this.barriers[i].t < 0) }
+  get gates() { return (this.level.barriers ?? []).map((g) => ({ x: (g.x + g.w / 2) * CELL, z: (g.z + g.h / 2) * CELL })).filter((_, i) => this.barriers[i].t < 0 && (!this.level.halls || i === this.hall + 1)) }
+  /** Герой уже открыл зал, в котором это место (или залов на уровне нет). */
+  reached(o: { x: number; z: number }) { return !this.level.halls || zoneAt(this.level, o.x, o.z) <= this.hall }
+  /** Сколько врагов, источников и яиц ещё не дают открыть следующий зал. */
+  get hallLeft() { return this.enemies.reduce((n, e) => n + (e.hall <= this.hall && e.state !== 'dead' && e.kind !== 'turret' ? 1 : 0), 0) + this.eggs.length }
 
   get total() { return this.buried + this.enemies.reduce((n, e) => n + (counted(e) ? 1 : 0), 0) }
   /** Источники, которые ещё не разрушены. */
@@ -607,13 +640,14 @@ export class World {
     const left = this.alive
     // Пока ворота закрыты, те, кто за ними, на охоту не выходят.
     const sealed = this.barriers.length > 0 && this.barriers.every((b) => b.t < TUNING.barrier.slide)
-    this.hunting = !sealed && left <= TUNING.hunt.left && this.total - left >= TUNING.hunt.killed
+    this.hunting = !sealed && !this.level.halls && left <= TUNING.hunt.left && this.total - left >= TUNING.hunt.killed
     this.hunters = this.enemies.reduce((n, e) => n + (e.awake && !absent(e) ? 1 : 0), 0)
     this.sightClock -= dt
     this.stepAmbush()
     this.stepBarriers(dt)
     this.stepDoors(dt)
-    for (const e of this.enemies) this.stepEnemy(e, dt)
+    // Толпа за закрытыми воротами ждёт и времени не занимает.
+    for (const e of this.enemies) if (e.hall <= this.hall) this.stepEnemy(e, dt)
     this.bury()
     this.separate()
     this.stepSpits(dt)
@@ -639,6 +673,8 @@ export class World {
         this.events.push({ type: 'skill', spell: teaches, x: p.x, z: p.z })
       }
       this.events.push({ type: 'reward', item, teaches, fresh })
+      // Посреди последнего зала открывается портал на новый круг.
+      if (this.level.halls) this.openGate(this.level.halls[this.level.halls.length - 1])
     }
   }
 
@@ -1105,9 +1141,10 @@ export class World {
     })
   }
 
-  /** Сфера появляется на полу рядом с точкой, но не в стене и не в мебели. */
-  private dropOrb(kind: OrbKind, x: number, z: number) {
+  /** Сфера появляется на полу рядом с точкой, но не в стене и не в мебели. from — откуда она выпала: если за точкой стена, сфера ложится ближе к нему. */
+  private dropOrb(kind: OrbKind, x: number, z: number, from = { x, z }) {
     const at = { x, z }
+    for (let k = 1; k >= 0 && !this.level.grid.lineOfSight(from.x, from.z, at.x, at.z); k -= 0.25) { at.x = from.x + (x - from.x) * k; at.z = from.z + (z - from.z) * k }
     this.collide(at, 0.5)
     this.orbs.push({ id: this.nextId++, kind, x: at.x, z: at.z, t: 0 })
   }
@@ -1238,11 +1275,11 @@ export class World {
     this.events.push({ type: 'enemyDead', id: e.id })
     if (boss(e.kind)) for (let i = 0; i <= TUNING.bossOrbs; i++) {
       const a = (i / (TUNING.bossOrbs + 1)) * Math.PI * 2
-      this.dropOrb(i ? this.anyOrb() : 'life', e.x + Math.sin(a) * 1.5, e.z + Math.cos(a) * 1.5)
-    } else if (e.kind === 'turret' || (e.kind === 'sergeant' && e.spring < 0)) for (const s of [-0.8, 0.8]) this.dropOrb(this.anyOrb(), e.x + s, e.z - s)
+      this.dropOrb(i ? this.anyOrb() : 'life', e.x + Math.sin(a) * 1.5, e.z + Math.cos(a) * 1.5, e)
+    } else if (e.kind === 'turret' || (e.kind === 'sergeant' && e.spring < 0)) for (const s of [-0.8, 0.8]) this.dropOrb(this.anyOrb(), e.x + s, e.z - s, e)
     // Подкрепления бесконечны, поэтому бонусов с них нет: иначе силу можно копить без предела.
     else if (T.loot && e.spring < 0) this.dropOrb(this.anyOrb(), e.x, e.z)
-    if (e.kind === 'tank') this.freeCity()
+    if (e.kind === 'tank' && this.arenaOf(e) === this.level.arena) this.freeCity()
     this.alertNear(e)
   }
 
@@ -1262,7 +1299,7 @@ export class World {
     e.burn = Math.max(0, e.burn - dt)
     e.shock = Math.max(0, e.shock - dt)
     if (e.kind === 'source') { this.stepSource(e); return }
-    const grow = TUNING.regrow[e.kind], full = this.fullHp(e.kind)
+    const grow = TUNING.regrow[e.kind], full = this.fullHp(e)
     if (grow && e.state !== 'dead' && e.hp < full) e.hp = Math.min(full, e.hp + full * grow * dt)
     const field = fieldOf(e.kind)
     if (field && e.state !== 'dead') {
@@ -1271,11 +1308,14 @@ export class World {
     }
     if (e.kind === 'turret') { this.stepTurret(e, dt); return }
     if (e.kind === 'tank') { this.stepTank(e, dt); return }
+    if (e.kind === 'santa') { this.stepSanta(e, dt); return }
     let mx = 0, mz = 0, face: number | null = null
     const dx = p.x - e.x, dz = p.z - e.z, dist = Math.hypot(dx, dz)
     const sees = !p.dead && e.state !== 'dead' && dist < T.sight && grid.lineOfSight(e.x, e.z, p.x, p.z)
 
-    if (this.hunting && !p.dead) e.unseen = 0
+    // В залах герою не спрятаться: толпа идёт за ним, пока жива.
+    const chased = this.hunting || e.hall >= 0
+    if (chased && !p.dead) e.unseen = 0
     e.leapCd -= dt
     // Большой ксеноморф берёт у обычного только прыжок.
     const own = e.kind === 'xeno' || (e.kind === 'brute' && (e.state === 'chase' || e.state === 'crouch' || e.state === 'leap')) ? this.stepXeno(e, dt, sees, dist) : null
@@ -1304,11 +1344,13 @@ export class World {
         break
       case 'chase': {
         if (p.dead) { this.calm(e); break }
-        e.unseen = sees || this.hunting ? 0 : e.unseen + dt
+        e.unseen = sees || chased ? 0 : e.unseen + dt
         if (e.unseen > T.forget) { this.calm(e); break }
         // Громила к герою, которого видит, не идёт: бросает яйцо или ждёт, пока созреет следующее. Бьёт, только если подошли к нему.
-        if (e.kind === 'hulk' && sees && dist > T.reach - 0.4 && !this.canThrow(e)) { face = heading(dx, dz); break }
-        if (sees && dist < T.range) {
+        const empty = e.kind === 'hulk' && dist > T.reach - 0.4 && !this.canThrow(e)
+        if (empty && sees && e.hall < 0) { face = heading(dx, dz); break }
+        // В залах последнего уровня он между бросками идёт на героя.
+        if (sees && dist < T.range && !empty) {
           e.state = 'windup'; e.timer = T.windup
           this.events.push({ type: 'enemyAttack', id: e.id })
           break
@@ -1439,19 +1481,20 @@ export class World {
     }
   }
 
-  private inArena(x: number, z: number, gap = 0) {
-    const r = this.level.arena
+  /** Где хозяйничает этот босс: в своём зале или на площади. */
+  private arenaOf(e: Enemy): Room | undefined { return e.hall < 0 ? this.level.arena : this.level.halls![e.hall] }
+  private inArena(r: Room | undefined, x: number, z: number, gap = 0) {
     return !!r && x > r.x * CELL + gap && x < (r.x + r.w) * CELL - gap && z > r.z * CELL + gap && z < (r.z + r.h) * CELL - gap
   }
 
   /** Танк бродит по площади, наводит лазер и бьёт почти мгновенными снарядами; вплотную топчет лапами. */
   private stepTank(e: Enemy, dt: number) {
-    const T = TUNING.enemies.tank, K = TUNING.tank, S = TUNING.shell, p = this.player, dist = Math.hypot(p.x - e.x, p.z - e.z)
+    const T = TUNING.enemies.tank, K = TUNING.tank, S = TUNING.shell, p = this.player, arena = this.arenaOf(e), dist = Math.hypot(p.x - e.x, p.z - e.z)
     if (e.state === 'dead') return
     const sees = !p.dead && this.level.grid.lineOfSight(e.x, e.z, p.x, p.z)
     let speed = 0
     if (e.state === 'dormant') {
-      if (p.dead || !this.inArena(p.x, p.z)) return
+      if (p.dead || !this.inArena(arena, p.x, p.z)) return
       e.state = 'rise'; e.timer = K.wake
       this.events.push({ type: 'bossWake', id: e.id })
       return
@@ -1465,7 +1508,7 @@ export class World {
         if (e.timer > 0) break
         if (!sees) { e.state = 'recover'; e.timer = 0.5; break }
         e.state = 'burst'; e.wait = 0
-        e.timer = (e.hp < this.fullHp(e.kind) / 2 ? K.rage : K.shells) * K.every - 0.02
+        e.timer = (e.hp < this.fullHp(e) / 2 ? K.rage : K.shells) * K.every - 0.02
         break
       case 'burst':
         this.turnTo(e, ax, az, K.track * dt)
@@ -1493,7 +1536,7 @@ export class World {
     if (far < 0.8 || Math.hypot(e.x - e.px, e.z - e.pz) < 0.002) {
       for (let i = 0; i < 8; i++) {
         const a = this.rand() * Math.PI * 2, r = 6 + this.rand() * 12, x = e.x + Math.sin(a) * r, z = e.z + Math.cos(a) * r, d = Math.hypot(x - p.x, z - p.z)
-        if (this.inArena(x, z, 4) && d > 7 && this.walkable(e, x, z)) { e.tx = x; e.tz = z; if (d < 24) break }
+        if (this.inArena(arena, x, z, 4) && d > 7 && this.walkable(e, x, z)) { e.tx = x; e.tz = z; if (d < 24) break }
       }
     } else if (speed > 0) { mx = (wx / far) * T.run * speed; mz = (wz / far) * T.run * speed }
     const k = Math.min(1, dt * 5)
@@ -1502,10 +1545,70 @@ export class World {
     this.collide(e, T.radius)
   }
 
-  /** Босс повержен: подкреплений больше не будет, а на площади открывается портал на новый круг. */
+  /** Санта идёт на героя и по очереди кидает подарки и сыплет ёлочными шарами, а вплотную топает. leapCd у него — номер приёма. */
+  private stepSanta(e: Enemy, dt: number) {
+    const T = TUNING.enemies.santa, K = TUNING.santa, p = this.player, dist = Math.hypot(p.x - e.x, p.z - e.z)
+    if (e.state === 'dead') return
+    if (e.state === 'dormant') {
+      if (p.dead || !this.inArena(this.arenaOf(e), p.x, p.z)) return
+      e.state = 'rise'; e.timer = K.wake; e.leapCd = 0
+      this.events.push({ type: 'bossWake', id: e.id })
+      return
+    }
+    const sees = !p.dead && this.level.grid.lineOfSight(e.x, e.z, p.x, p.z), angry = e.hp < this.fullHp(e) / 2
+    const rest = () => { e.state = 'recover'; e.timer = T.recover * (angry ? K.haste : 1) }
+    let speed = angry ? 1.2 : 1
+    if (!p.dead) this.turnTo(e, p.x, p.z, K.turn * dt)
+    switch (e.state) {
+      case 'aim':
+        speed *= 0.35
+        if (e.timer > 0) break
+        if (!p.dead) for (let i = 0, n = angry ? K.rage : K.gifts; i < n; i++) {
+          // Один подарок летит точно в героя, остальные перекрывают ему путь.
+          const a = (i / n) * Math.PI * 2 + this.rand(), r = i ? 2.5 + this.rand() * K.spread : 0
+          this.throwEgg(e, -2, p.x + p.vx * 0.6 + Math.sin(a) * r, p.z + p.vz * 0.6 + Math.cos(a) * r, true)
+        }
+        rest()
+        break
+      case 'burst':
+        speed *= 0.5
+        if (e.timer <= 0 || p.dead) { rest(); break }
+        if ((e.wait -= dt) > 0) break
+        e.wait += K.every
+        e.span += K.twist
+        for (let i = 0; i < K.count; i++) this.shoot(e, 'bauble', e.span + (i / K.count) * Math.PI * 2)
+        this.events.push({ type: 'spit', id: e.id })
+        break
+      case 'windup':
+        speed = 0
+        if (e.timer > 0) break
+        this.events.push({ type: 'stomp', id: e.id, x: e.x, z: e.z })
+        if (sees && dist < T.reach) this.hurtPlayer(K.stomp, 0, e)
+        rest()
+        break
+      default:
+        if (e.state === 'rise') speed = 0
+        if (e.timer > 0) break
+        if (e.state !== 'chase') { e.state = 'chase'; e.timer = 0.3; break }
+        // Два раза подряд он не топает: иначе рядом с ним было бы безопаснее, чем вдали. wait −1 — только что топал.
+        if (sees && dist < T.reach - 0.6 && e.wait !== -1) { e.state = 'windup'; e.timer = T.windup; e.wait = -1; this.events.push({ type: 'enemyAttack', id: e.id }) }
+        else if (sees && e.leapCd++ % 2 === 0) { e.state = 'aim'; e.timer = T.windup; e.wait = 0; this.events.push({ type: 'aim', id: e.id }) }
+        else if (sees) { e.state = 'burst'; e.timer = K.ring; e.wait = 0.25 }
+    }
+    const dir = p.dead || dist < 3.6 ? { x: 0, z: 0 } : this.steer(e), k = Math.min(1, dt * 5)
+    e.vx += (dir.x * T.run * speed - e.vx) * k; e.vz += (dir.z * T.run * speed - e.vz) * k
+    e.x += e.vx * dt; e.z += e.vz * dt
+    this.collide(e, T.radius)
+  }
+
+  /** Босс повержен: подкреплений больше не будет, а на площади открывается портал. Если за ней ещё есть залы, портала нет. */
   private freeCity() {
-    const r = this.level.arena!, p = this.player, c = { x: (r.x + r.w / 2) * CELL, z: (r.z + r.h / 2) * CELL }
     this.doors.forEach((d, i) => { if (this.level.doors![i].arena) { d.squad = []; d.open = false } })
+    if (!this.level.halls) this.openGate(this.level.arena!)
+  }
+
+  private openGate(r: Room) {
+    const p = this.player, c = { x: (r.x + r.w / 2) * CELL, z: (r.z + r.h / 2) * CELL }
     if (Math.hypot(c.x - p.x, c.z - p.z) < 7) c.z += p.z > c.z ? -12 : 12
     this.gate = { ...c, t: 0 }
     this.events.push({ type: 'portalOpen', ...c })
@@ -1513,12 +1616,19 @@ export class World {
 
   /** Ворота открываются, только когда герой подошёл вплотную, и остаются открытыми. */
   private stepBarriers(dt: number) {
-    const B = TUNING.barrier, p = this.player
+    const B = TUNING.barrier, p = this.player, halls = this.level.halls
+    this.lockClock -= dt
+    if (halls && !this.hallDone && !this.hallLeft) { this.hallDone = true; this.events.push({ type: 'hallClear', index: this.hall }) }
     this.barriers.forEach((b, i) => {
       const g = this.level.barriers![i]
       if (b.t < 0) {
         const dx = p.x - Math.max(g.x * CELL, Math.min((g.x + g.w) * CELL, p.x)), dz = p.z - Math.max(g.z * CELL, Math.min((g.z + g.h) * CELL, p.z))
         if (p.dead || Math.hypot(dx, dz) > B.range) return
+        // В следующий зал не пускают, пока жив хоть кто-то в этом.
+        if (halls && !this.hallDone) {
+          if (this.lockClock <= 0) { this.lockClock = TUNING.halls.warn; this.events.push({ type: 'gateLocked', left: this.hallLeft }) }
+          return
+        }
         b.t = 0
         this.events.push({ type: 'gateOpen', index: i, x: (g.x + g.w / 2) * CELL, z: (g.z + g.h / 2) * CELL })
       } else if (b.t < B.slide) {
@@ -1527,8 +1637,17 @@ export class World {
         this.level.grid.carve(g.x, g.z, g.w, g.h)
         this.level.grid.finalize()
         this.rebuildObstacles()
+        if (halls) this.startHall(i)
       }
     })
+  }
+
+  /** Ворота открылись: вся толпа зала бросается на героя. */
+  private startHall(index: number) {
+    this.hall = index
+    this.hallDone = false
+    for (const e of this.enemies) if (e.hall === index && (e.state === 'idle' || e.state === 'lurk')) { e.state = 'notice'; e.awake = true; e.timer = 0.1 + this.rand() * TUNING.halls.rouse }
+    this.events.push({ type: 'hallStart', index })
   }
 
   /** Двери: уличная один раз выпускает отряд, двери площади — подкрепления, пока жив босс. */
@@ -1540,15 +1659,16 @@ export class World {
       if (!d.open) this.events.push({ type: 'doorOpen', index: i, x, z })
       d.open = true; d.squad.push(...squad); d.clock = 0.35
     }
-    const tank = this.enemies.find((e) => e.kind === 'tank')
+    const tank = this.enemies.find((e) => e.kind === 'tank' && this.arenaOf(e) === this.level.arena)
     if (tank && tank.state !== 'dormant' && tank.state !== 'dead' && (this.barracksClock -= dt) <= 0) {
-      this.barracksClock = A.every
-      const inside = list.map((d, i) => (d.arena ? i : -1)).filter((i) => i >= 0)
+      // Числа в TUNING.barracks — на четыре двери: где их больше, там и подкреплений больше.
+      const inside = list.map((d, i) => (d.arena ? i : -1)).filter((i) => i >= 0), k = inside.length / A.doors, brood = A.brood * k
+      this.barracksClock = A.every / k
       const busy = this.enemies.reduce((n, e) => n + (e.spring === 0 && e.state !== 'dead' ? 1 : 0), 0)
       // Сержанты живучее, поэтому копились бы на площади: держим их не больше той же доли, что и в отряде.
       const chiefs = this.enemies.reduce((n, e) => n + (e.spring === 0 && e.kind === 'sergeant' && e.state !== 'dead' ? 1 : 0), 0)
-      const lead = Math.min(A.sergeants, Math.max(0, (A.brood * A.sergeants) / A.squad - chiefs))
-      if (inside.length && busy + A.squad <= A.brood) open(inside[this.nextBarrack++ % inside.length], [...Array<EnemyKind>(A.squad - lead).fill('trooper'), ...Array<EnemyKind>(lead).fill('sergeant')])
+      const lead = Math.min(A.sergeants, Math.max(0, (brood * A.sergeants) / A.squad - chiefs))
+      if (inside.length && busy + A.squad <= brood) open(inside[this.nextBarrack++ % inside.length], [...Array<EnemyKind>(A.squad - lead).fill('trooper'), ...Array<EnemyKind>(lead).fill('sergeant')])
     }
     this.doors.forEach((d, i) => {
       const { x, z, rot, arena } = list[i], nx = Math.sin(rot), nz = Math.cos(rot)
@@ -1574,7 +1694,7 @@ export class World {
     const S = TUNING.source, p = this.player
     e.burn = e.shock = 0
     if (p.dead || e.state === 'dead') return
-    if (this.level.eggs) { this.stepNest(e); return }
+    if (this.nested(e.spring)) { this.stepNest(e); return }
     if (e.state === 'dormant') {
       const r = this.level.springs[e.spring].room
       if (p.x > r.x * CELL && p.x < (r.x + r.w) * CELL && p.z > r.z * CELL && p.z < (r.z + r.h) * CELL) this.wake(e)
@@ -1594,29 +1714,29 @@ export class World {
   private canThrow(e: Enemy) { return e.leapCd <= 0 && this.brood(BROOD + e.id) < TUNING.hulk.brood && this.brood() < TUNING.egg.swarm }
 
   /** Яйцо летит к точке (x, z); если там стена или растение — в ближайшее свободное место, видное бросающему. */
-  private throwEgg(e: Enemy, owner: number, x: number, z: number) {
+  private throwEgg(e: Enemy, owner: number, x: number, z: number, gift = false) {
     const [quick, slow] = TUNING.egg.flight
     for (let i = 0; i < 40; i++) {
       const r = i * 0.12, tx = x + Math.sin(i * 2.4) * r, tz = z + Math.cos(i * 2.4) * r
       if (![[0, 0], [0.8, 0], [-0.8, 0], [0, 0.8], [0, -0.8]].every(([a, b]) => !this.blocked[this.cellOf(tx + a, tz + b)]) || !this.level.grid.lineOfSight(e.x, e.z, tx, tz)) continue
       const flight = Math.min(slow, quick + Math.hypot(tx - e.x, tz - e.z) * 0.02)
-      this.eggs.push({ id: this.nextId++, x: tx, z: tz, fromX: e.x, fromZ: e.z, t: 0, flight, left: -1, owner })
+      this.eggs.push({ id: this.nextId++, x: tx, z: tz, fromX: e.x, fromZ: e.z, t: 0, flight, left: -1, owner, ...(gift ? { gift } : {}) })
       this.events.push({ type: 'spit', id: e.id })
       return
     }
   }
 
   private stepEggs(dt: number) {
-    const G = TUNING.egg, p = this.player
+    const p = this.player
     this.eggs = this.eggs.filter((g) => {
-      const before = g.t
+      const before = g.t, G = TUNING.egg, { fuse, blast, damage } = g.gift ? { ...TUNING.santa, damage: TUNING.santa.blow } : G
       g.t += dt
-      if (before < g.flight && g.t >= g.flight) this.events.push({ type: 'eggLand', x: g.x, z: g.z })
-      if (g.t < g.flight + G.fuse) return true
+      if (before < g.flight && g.t >= g.flight) this.events.push({ type: 'eggLand', gift: !!g.gift, x: g.x, z: g.z })
+      if (g.t < g.flight + fuse) return true
       if (g.left < 0) {
-        g.left = G.brood
-        this.events.push({ type: 'eggBurst', x: g.x, z: g.z })
-        if (Math.hypot(p.x - g.x, p.z - g.z) < G.blast && this.level.grid.lineOfSight(g.x, g.z, p.x, p.z)) this.hurtPlayer(G.damage, 0, g)
+        g.left = g.gift ? 0 : G.brood
+        this.events.push({ type: 'eggBurst', gift: !!g.gift, x: g.x, z: g.z })
+        if (Math.hypot(p.x - g.x, p.z - g.z) < blast && this.level.grid.lineOfSight(g.x, g.z, p.x, p.z)) this.hurtPlayer(damage, 0, g)
       }
       for (let i = 0; i < G.spill && g.left > 0; i++) this.hatch(g, --g.left)
       return g.left > 0
@@ -1657,7 +1777,7 @@ export class World {
     e.state = 'active'
     e.timer = TUNING.source.every * 2
     this.events.push({ type: 'sourceWake', id: e.id })
-    if (this.level.eggs) {
+    if (this.nested(e.spring)) {
       const a = this.rand() * 6
       e.timer = TUNING.nest.every
       for (let i = 0; i < TUNING.nest.first; i++) this.fling(e, a + (i / TUNING.nest.first) * Math.PI * 2)
@@ -1704,10 +1824,10 @@ export class World {
     }
   }
 
-  /** Источник рожает без конца, поэтому тела его выводка через несколько секунд уходят в землю. */
+  /** Источник рожает без конца, поэтому тела его выводка через несколько секунд уходят в землю; в залах — вообще все тела. */
   private bury() {
     this.enemies = this.enemies.filter((e) => {
-      if (e.state !== 'dead' || e.kind === 'source' || e.spring < 0 || e.timer > -TUNING.source.bury) return true
+      if (e.state !== 'dead' || e.kind === 'source' || (e.spring < 0 && e.hall < 0) || e.timer > -(e.hall < 0 ? TUNING.source.bury : TUNING.halls.bury)) return true
       this.buried++
       this.events.push({ type: 'bury', id: e.id })
       return false
@@ -2008,7 +2128,7 @@ export class World {
   /** Враги не стоят друг в друге. */
   private separate() {
     // Сравниваем каждого только с теми, кто в соседних квадратах: квадрат больше самой крупной пары.
-    const list = this.enemies.filter((e) => !absent(e)), squares = new Map<number, number[]>(), square = (x: number, z: number) => Math.floor(x / CROWD) * 1000 + Math.floor(z / CROWD)
+    const list = this.enemies.filter((e) => !absent(e) && e.hall <= this.hall), squares = new Map<number, number[]>(), square = (x: number, z: number) => Math.floor(x / CROWD) * 1000 + Math.floor(z / CROWD)
     list.forEach((e, i) => { const k = square(e.x, e.z), s = squares.get(k); if (s) s.push(i); else squares.set(k, [i]) })
     for (let i = 0; i < list.length; i++) {
       const a = list[i]

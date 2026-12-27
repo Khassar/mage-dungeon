@@ -6,9 +6,10 @@ import { reachable } from '../src/sim/crowd.ts'
 import { buildHell } from '../src/sim/hell.ts'
 import { buildCity } from '../src/sim/city.ts'
 import { buildHive } from '../src/sim/hive.ts'
+import { buildGauntlet } from '../src/sim/gauntlet.ts'
 import { buildShip } from '../src/sim/ship.ts'
 import { buildJungle } from '../src/sim/jungle.ts'
-import { BOSSES, buildDungeon, type Level } from '../src/sim/level.ts'
+import { BOSSES, buildDungeon, zoneAt, type Level } from '../src/sim/level.ts'
 import { MAX_LEVEL, SPELL_IDS, spellAt } from '../src/sim/spells.ts'
 import { DIFFICULTY, TUNING, globeSize, World, type Carry, type Input, NEW_HERO } from '../src/sim/world.ts'
 
@@ -204,7 +205,7 @@ test('метеор нельзя бросить сквозь стену', () => {
   assert.ok(!w.level.grid.isSolid(Math.floor(w.meteors[0].x / CELL), Math.floor(w.meteors[0].z / CELL)))
 })
 
-test('гоблин → сфера на его месте, без сундука: сила фаербола +2%, запас маны +5 или её восстановление +2%', () => {
+test('гоблин → сфера на его месте, без сундука: сила фаербола +1%, запас маны +5 или её восстановление +2%', () => {
   const { w, e } = duel('goblin', 5), chests = w.chests.length
   e.hp = 1
   const at = { x: e.x, z: e.z }
@@ -216,12 +217,12 @@ test('гоблин → сфера на его месте, без сундука:
   assert.deepEqual([w.power, w.maxMana, w.manaRegen], [1, 100, 10])
   const { kind } = w.orbs[0]
   run(w, 2, (q) => ({ moveX: at.x - q.player.x, moveZ: at.z - q.player.z }))
-  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [kind === 'fire' ? 1.02 : 1, kind === 'mana' ? 103 : 100, kind === 'regen' ? 10.2 : 10])
+  assert.deepEqual([w.power, w.maxMana, w.manaRegen], [kind === 'fire' ? 1.01 : 1, kind === 'mana' ? 103 : 100, kind === 'regen' ? 10.2 : 10])
   const { w: v, e: t } = duel('goblin', 4)
   v.player.orbs.fire = 2
   v.step(DT, { ...still(v), fire: true, aimX: t.x, aimZ: t.z })
   run(v, 0.2, () => ({}))
-  assert.ok(Math.abs(t.hp - (TUNING.enemies.goblin.hp - TUNING.fireball.damage * 1.04)) < 1e-6, `здоровье ${t.hp}`)
+  assert.ok(Math.abs(t.hp - (TUNING.enemies.goblin.hp - TUNING.fireball.damage * 1.02)) < 1e-6, `здоровье ${t.hp}`)
 })
 
 test('гоблин мощнее скелета в 2–3 раза по здоровью и урону', () => {
@@ -769,7 +770,7 @@ test('источник можно разрушить обычными закли
   w.step(DT, { ...still(w), meteor: true, aimX: s.x, aimZ: s.z })
   run(w, 2.5, () => ({}))
   assert.ok(s.hp < TUNING.enemies.source.hp && s.hp > 0, `${s.hp}`)
-  for (let t = 0; t < 180 && s.state !== 'dead'; t += DT) { w.player.hp = 100; w.step(DT, { ...still(w), fire: true, aimX: s.x, aimZ: s.z }) }
+  for (let t = 0; t < 180 && s.state !== 'dead'; t += DT) { w.player.hp = 100; w.step(DT, { ...still(w), fire: true, lightning: w.player.lightningCd === 0, aimX: s.x, aimZ: s.z }) }
   assert.equal(s.state, 'dead')
 })
 
@@ -810,7 +811,7 @@ test('бес бросает огонь издалека, а вблизи дер�
 })
 
 test('портал посреди карты есть на каждом уровне, до него можно дойти, и он сразу уводит дальше', () => {
-  for (const [l, to] of [[buildDungeon(), 'jungle'], [buildJungle(), 'ship'], [buildShip(), 'hell'], [buildHell(), 'city'], [buildHive(), 'dungeon']] as const) {
+  for (const [l, to] of [[buildDungeon(), 'jungle'], [buildJungle(), 'ship'], [buildShip(), 'hell'], [buildHell(), 'city'], [buildHive(), 'gauntlet']] as const) {
     const g = l.gate!, open = reachable(l.grid, l.blocked, l.spawn)
     assert.ok(open[Math.floor(g.z / CELL) * l.grid.w + Math.floor(g.x / CELL)], `${l.name}: не дойти`)
     assert.ok(Math.abs(g.x / l.grid.worldW - 0.5) < 0.15 && Math.abs(g.z / l.grid.worldH - 0.5) < 0.15, `${l.name}: портал не в центре`)
@@ -1472,8 +1473,78 @@ test('клавиша O: все заклинания открыты и на пя�
   const w = new World(1, 'jungle')
   assert.equal(w.maxOut(), true)
   assert.ok(SPELL_IDS.every((s) => w.player.levels[s] === MAX_LEVEL) && w.skills.length === 0)
-  assert.deepEqual([w.spells.flame.dps, w.spells.flame.cost], [630, 60])
+  assert.deepEqual([w.spells.flame.dps, w.spells.flame.cost], [534, 60])
   assert.ok(Math.abs(w.spells.flame.range - 14.1 * 1.4) < 0.01)
+  const F = w.spells.flame, half = F.halfWidth + F.spread * F.range
+  assert.ok(Math.abs(half - 3.3214 * 0.85) < 0.01, `полуширина на конце ${half}`)
   assert.equal(w.maxOut(), false)
   assert.deepEqual(new World(1, 'ship', w.carry).player.levels, w.player.levels)
+})
+
+/** Седьмой уровень, где прежние залы уже пройдены: герой стоит в зале n. */
+function hallWorld(n: number) {
+  const w = new World(3, 'gauntlet'), l = w.level, h = l.halls![n]
+  w.enemies = w.enemies.filter((e) => e.hall >= n)
+  w.hall = n
+  for (let i = 0; i <= n; i++) { const b = l.barriers![i]; w.barriers[i].t = 99; l.grid.carve(b.x, b.z, b.w, b.h) }
+  l.grid.finalize()
+  place(w.player, (h.x + h.w / 2) * CELL, (h.z + h.h / 2) * CELL + 8)
+  return w
+}
+
+test('последний рубеж: семь залов, в каждом те, кого обещали, и до всех можно дойти', () => {
+  const l = buildGauntlet(), open = reachable(l.grid, l.blocked, l.spawn), of = (hall: number, kind: string) => l.enemies.filter((e) => e.kind === kind && zoneAt(l, e.x, e.z) === hall).length
+  assert.equal(l.halls!.length, 7)
+  assert.equal(l.barriers!.length, 7)
+  assert.deepEqual([of(1, 'gorgon'), of(2, 'brute'), of(3, 'arachnid'), of(4, 'tank'), of(5, 'hulk'), of(6, 'santa'), of(6, 'tank'), of(6, 'gorgon'), of(6, 'hulk')], [3, 6, 5, 1, 3, 1, 1, 2, 4])
+  assert.deepEqual([0, 1, 2, 3, 4, 5, 6].map((h) => l.springs.filter((s) => zoneAt(l, s.x, s.z) === h).length), [0, 0, 0, 1, 0, 4, 0])
+  assert.equal(l.doors!.length, 8)
+  for (const o of [...l.enemies, ...l.obelisks]) assert.ok([-1, 0, 1].some((dz) => [-1, 0, 1].some((dx) => open[(Math.floor(o.z / CELL) + dz) * l.grid.w + Math.floor(o.x / CELL) + dx])), `не дойти до ${o.x},${o.z}`)
+})
+
+test('последний рубеж: ворота не пускают, пока зал не зачищен, а трупы потом исчезают', () => {
+  const w = hallWorld(0), b = w.level.barriers![1], gate = { x: (b.x - 1) * CELL, z: (b.z + b.h / 2) * CELL }
+  w.enemies = w.enemies.filter((e, i) => e.hall > 0 || i === 0)
+  const last = w.enemies[0]
+  Object.assign(last, { x: 40, z: 40 }); Object.assign(w, { hallDone: false })
+  place(w.player, gate.x, gate.z)
+  assert.ok(run(w, 0.3, () => ({})).includes('gateLocked'))
+  assert.ok(w.barriers[1].t < 0)
+  w.hurtEnemy(last, 1e6, 0, 0)
+  w.player.hp = 1e6
+  const seen = run(w, 3, () => ({}))
+  assert.ok(seen.includes('hallClear') && seen.includes('gateOpen') && seen.includes('hallStart'), lab(seen))
+  assert.equal(w.hall, 1)
+  assert.ok(w.enemies.filter((e) => e.hall === 1).every((e) => e.awake), 'зал должен проснуться весь')
+  assert.ok(w.enemies.filter((e) => e.hall > 1).every((e) => !e.awake))
+  run(w, TUNING.halls.bury + 1, () => ({}))
+  assert.ok(!w.enemies.includes(last))
+})
+
+test('механический Санта: просыпается, бросает подарки, стреляет шарами, топает; щит держит, а после победы открывается портал', () => {
+  const w = hallWorld(6), s = w.enemies.find((e) => e.kind === 'santa')!, seen = new Set<string>(), still = { moveX: 0, moveZ: 0, aimX: 0, aimZ: 0, fire: false, flame: false } as Input
+  w.enemies = [s]
+  assert.equal(s.hp, TUNING.enemies.santa.hp)
+  assert.equal(s.shield, TUNING.santa.shield)
+  let gifts = 0
+  for (let i = 0; i < 60 * 40; i++) {
+    w.player.hp = 1e6; w.player.dead = false
+    if (i > 60 * 20) place(w.player, s.x + 4, s.z)
+    w.step(1 / 60, still)
+    gifts = Math.max(gifts, w.eggs.filter((g) => g.gift).length)
+    for (const e of w.events) seen.add(e.type)
+    for (const q of w.spits) seen.add(q.shot)
+    w.events.length = 0
+  }
+  assert.ok(gifts >= TUNING.santa.gifts, `подарков: ${gifts}`)
+  for (const q of ['bossWake', 'eggBurst', 'bauble', 'stomp', 'playerHit']) assert.ok(seen.has(q), `${q}: ${[...seen]}`)
+  assert.equal(w.enemies.length, 1, 'из подарков никто не вылезает')
+  s.shield = TUNING.santa.shield
+  w.hurtEnemy(s, 5000, 0, 0)
+  assert.equal(s.hp, TUNING.enemies.santa.hp)
+  assert.equal(s.shield, TUNING.santa.shield - 5000)
+  s.shield = 0; w.eggs.length = 0
+  w.hurtEnemy(s, 1e6, 0, 0)
+  assert.ok(run(w, 1, () => ({})).includes('portalOpen'))
+  assert.ok(w.won && w.gate)
 })

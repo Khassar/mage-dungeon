@@ -23,7 +23,8 @@ export type Spells = typeof SPELLS
 /** Что прибавляет каждый следующий уровень. Стоимость растёт у всех. Список — прибавка на 2-м, 3-м, 4-м и 5-м уровнях. */
 const GROWTH: { [K in SpellId]: { cost: number | number[] } & Partial<Record<keyof Spells[K], number | number[]>> } = {
   fireball: { cost: 1, damage: 8, splash: 4, splashRadius: 0.125 },
-  flame: { cost: [5, 5, 6, 5], dps: [60, 100, 140, 180], range: 2.31, halfWidth: 0.1 },
+  /** Струя с уровнем длиннее, но расходится под чуть меньшим углом. */
+  flame: { cost: [5, 5, 6, 5], dps: [48, 80, 112, 144], range: 2.31, halfWidth: 0.056875, spread: -0.004125 },
   meteor: { cost: 5, radius: 0.6, cooldown: -0.25 },
   lightning: { cost: 4, damage: 33, targets: 3 },
   shield: { cost: 5, capacity: [40, 70, 115, 150] },
@@ -50,7 +51,7 @@ export function spellAt<K extends SpellId>(id: K, level: number): Spells[K] {
   const s: Record<string, number> = { ...SPELLS[id] }, up = Math.max(0, level - 1)
   for (const [k, add] of Object.entries(GROWTH[id])) {
     const more = Array.isArray(add) ? add.slice(0, up).reduce((a, b) => a + b, 0) : add * up
-    s[k] = Math.round((s[k] + more) * 100) / 100
+    s[k] = Math.round((s[k] + more) * 1e4) / 1e4
   }
   return s as Spells[K]
 }
