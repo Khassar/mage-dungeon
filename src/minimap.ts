@@ -3,8 +3,7 @@ import type { World } from './sim/world.ts'
 
 type Mode = 'small' | 'large'
 /** Наклон карты такой же, как у камеры: направления на карте и на экране совпадают. */
-const TILT = 0.75
-const FLOOR = [122, 88, 52, 96]
+const TILT = Math.sin((50 * Math.PI) / 180)
 
 /** Карта в духе Diablo: золотые линии стен там, где герой уже был. */
 export class Minimap {
@@ -19,7 +18,7 @@ export class Minimap {
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas
-    this.g = canvas.getContext('2d', { willReadFrequently: true })!
+    this.g = canvas.getContext('2d')!
     canvas.className = this.mode
   }
 
@@ -60,17 +59,9 @@ export class Minimap {
     return { k, cx: place(w / 2, left, right, side, w - side), cy: place(h / 2, top, bottom, up, down) }
   }
 
-  /** Убирает сглаживание: каждый пиксель либо закрашен целиком, либо это пол, либо пусто. */
-  private crisp() {
-    const { width, height } = this.canvas, img = this.g.getImageData(0, 0, width, height), d = new Uint32Array(img.data.buffer)
-    const floor = (FLOOR[3] << 24) | (FLOOR[2] << 16) | (FLOOR[1] << 8) | FLOOR[0], brown = (255 << 24) | (FLOOR[2] << 16) | (FLOOR[1] << 8) | FLOOR[0]
-    for (let i = 0; i < d.length; i++) { const v = d[i], a = v >>> 24; if (a && a !== FLOOR[3]) d[i] = a < 110 ? 0 : (v | 0) === brown ? floor : v | 0xff000000 }
-    this.g.putImageData(img, 0, 0)
-  }
-
   draw(world: World, yaw: number) {
     if (world !== this.world || world.seen.length !== this.drawn) this.rebuild(world)
-    const { canvas, g } = this, large = this.mode === 'large', dpr = 1 / (parseFloat(document.documentElement.style.getPropertyValue('--px')) || 1)
+    const { canvas, g } = this, large = this.mode === 'large', dpr = Math.min(devicePixelRatio, 2)
     const w = canvas.clientWidth, h = canvas.clientHeight
     if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr) }
     g.setTransform(dpr, 0, 0, dpr, 0, 0)
@@ -82,25 +73,24 @@ export class Minimap {
     const c = Math.cos(yaw) * k, s = Math.sin(yaw) * k
     const view = new DOMMatrix([c, s * TILT, -s, c * TILT, cx - px * c + pz * s, cy - (px * s + pz * c) * TILT])
     const shape = (path: Path2D) => { const q = new Path2D(); q.addPath(path, view); return q }
-    g.fillStyle = '#7a5834'
+    g.fillStyle = large ? 'rgb(170 120 60 / .26)' : 'rgb(150 110 60 / .3)'
     g.fill(shape(this.floor))
+    g.lineCap = 'round'
     const walls = shape(this.walls)
     // Тёмная обводка отделяет линии от пёстрого пола под большой картой.
-    const dot = 1 / dpr
-    if (large) { g.lineWidth = 3 * dot; g.strokeStyle = '#000'; g.stroke(walls) }
-    g.lineWidth = dot * 1.3
+    if (large) { g.lineWidth = 5; g.strokeStyle = 'rgb(0 0 0 / .55)'; g.stroke(walls) }
+    g.lineWidth = large ? 2.4 : 1.4
     g.strokeStyle = '#ffc85a'
     g.stroke(walls)
-    g.strokeStyle = '#82c8ff'
-    g.setLineDash([2 * dot, 2 * dot])
+    g.strokeStyle = 'rgb(130 200 255 / .9)'
+    g.setLineDash([2, 4])
     g.stroke(shape(this.frontier))
     g.setLineDash([])
-    this.crisp()
 
     const known = (o: { x: number; z: number }) => world.explored[Math.floor(o.z / CELL) * level.grid.w + Math.floor(o.x / CELL)] === 1
     const mark = (o: { x: number; z: number }, size: number, color: string, hollow = false) => {
       if (!known(o)) return
-      const { x, y } = view.transformPoint({ x: o.x / CELL, y: o.z / CELL }), r = size * (large ? 1.6 : 1.15)
+      const { x, y } = view.transformPoint({ x: o.x / CELL, y: o.z / CELL }), r = size * (large ? 1.6 : 1)
       g.beginPath()
       g.moveTo(x, y - r); g.lineTo(x + r * 0.8, y); g.lineTo(x, y + r); g.lineTo(x - r * 0.8, y)
       g.closePath()
@@ -134,7 +124,7 @@ export class Minimap {
       g.closePath()
       g.fillStyle = color
       g.strokeStyle = '#000'
-      g.lineWidth = 2 * dot
+      g.lineWidth = 1.5
       g.stroke()
       g.fill()
     }
@@ -153,9 +143,8 @@ export class Minimap {
     g.closePath()
     g.fillStyle = '#fff'
     g.strokeStyle = '#000'
-    g.lineWidth = 2 * dot
-    g.stroke()
+    g.lineWidth = 1
     g.fill()
-    this.crisp()
+    g.stroke()
   }
 }

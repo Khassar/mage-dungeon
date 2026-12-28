@@ -60,7 +60,7 @@ export class HydraView {
 
   constructor(h: Hydra) {
     this.rot = h.rot
-    const mesh = (geo: THREE.BufferGeometry) => { const m = new THREE.Mesh(geo, skin); return m }
+    const mesh = (geo: THREE.BufferGeometry) => { const m = new THREE.Mesh(geo, skin); m.castShadow = true; return m }
     this.pool.position.y = 0.06
     for (const [i, side] of [0, -1, 1].entries()) {
       const links: THREE.Group[] = [], root = new THREE.Group()

@@ -2,7 +2,7 @@ import * as THREE from 'three'
 import { makeGoblin } from './goblin.ts'
 import { fuse } from './fuse.ts'
 import { adoptModel } from './materials.ts'
-import { burningEyes, makeKnight } from './demons.ts'
+import { makeKnight } from './demons.ts'
 import { makeReptile } from './reptile.ts'
 import { GLTFLoader, type GLTF } from 'three/addons/loaders/GLTFLoader.js'
 
@@ -21,7 +21,6 @@ export async function loadAssets(propNames: string[], onProgress: (k: number) =>
   makeGoblin(goblin.scene)
   makeKnight(knight.scene)
   makeReptile(reptile.scene)
-  burningEyes(skeleton.scene, 0xff3a24)
   const hand = skeleton.scene.getObjectByName('handslotr')
   if (!hand) throw new Error('У скелета нет слота для оружия')
   hand.add(blade.scene)

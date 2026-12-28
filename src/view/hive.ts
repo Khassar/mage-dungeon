@@ -2,9 +2,7 @@ import * as THREE from 'three'
 import { rng } from '../sim/crowd.ts'
 import { CELL } from '../sim/grid.ts'
 import type { Level } from '../sim/level.ts'
-import { withVision, type Paint } from './materials.ts'
-import { Art, FLOOR_H, FLOOR_W, tones } from './paint.ts'
-import { buildFloor } from './stage.ts'
+import { withVision } from './materials.ts'
 import { limb } from './rig.ts'
 import { sculpt, tinted, type Part } from './shapes.ts'
 
@@ -45,44 +43,8 @@ const FLORA: Record<string, THREE.BufferGeometry> = {
   ]),
 }
 
-const RESIN = tones(325, 0.045, 6, 0.2, 0.52, 290, 350), CREEP = tones(345, 0.09, 7, 0.22, 0.62, 300, 20)
-/** Застывшая смола: вздутые соты с бликом. */
-const CRUST = (() => {
-  const art = new Art(FLOOR_W, FLOOR_H, 21), W = 16, H = 12
-  art.each((x, y) => {
-    // Ближайший центр соты и второй по близости: между ними шов.
-    let one = 1e9, two = 1e9, dx = 0, dy = 0, id = 0
-    const cy = Math.floor(y / H)
-    for (let j = cy - 1; j <= cy + 1; j++) for (let i = Math.floor(x / W) - 1; i <= Math.floor(x / W) + 1; i++) {
-      const a = ((i % 24) + 24) % 24, b = ((j % 24) + 24) % 24, h = Math.abs(Math.sin(a * 12.9 + b * 78.2) * 43758.5) % 1, h2 = Math.abs(Math.sin(a * 39.3 + b * 11.1) * 24634.6) % 1
-      const px = (i + 0.5 + (j % 2 ? 0.5 : 0) + (h - 0.5) * 0.5) * W, py = (j + 0.5 + (h2 - 0.5) * 0.5) * H, d = Math.hypot(x - px, (y - py) * 1.3)
-      if (d < one) { two = one; one = d; dx = x - px; dy = y - py; id = h } else if (d < two) two = d
-    }
-    const seam = two - one, base = id < 0.25 ? 1 : id > 0.8 ? 3 : 2
-    art.set(x, y, RESIN[seam < 1.7 ? 0 : dy > 1.5 && seam < 4 ? base + 1 : dx < -1 && dy > 1 && Math.hypot(dx + 3, dy - 3) < 1.5 ? base + 2 : dy < -2 && seam < 4 ? base - 1 : base])
-  })
-  return art.tex()
-})()
-/** Живая плоть: жилы и поры поверх ровного мяса. */
-const FLESH = (() => {
-  const art = new Art(FLOOR_W, FLOOR_H, 22)
-  art.each((x, y) => art.set(x, y, CREEP[2]))
-  for (let i = 0; i < 420; i++) { const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H), w = 4 + Math.floor(art.rand() * 12); for (let j = 0; j < w / 3; j++) { const q = Math.round((w / 2) * Math.sqrt(1 - (j / (w / 3)) ** 2)); art.rect(x - q, y + j, q * 2, 1, CREEP[i % 2 ? 3 : 1]) } }
-  for (let i = 0; i < 130; i++) { const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H), seed = art.rand() < 0.5 ? 0.3 : 0.7; let a = x, b = y; for (let k = 0; k < 26; k++) { art.set(a, b, CREEP[5]); art.set(a, b - 1, CREEP[0]); if (art.rand() < seed) a++; else b += art.rand() < 0.5 ? 1 : -1 } }
-  for (let i = 0; i < 260; i++) art.stamp(Math.floor(art.rand() * FLOOR_W), Math.floor(art.rand() * FLOOR_H), i % 3 ? ['.aa.', 'akkb', '.bb.'] : ['aa', 'bb'], { a: CREEP[5], b: CREEP[1], k: 0x1a0a16 })
-  const edge = new Art(1, 1, 23)
-  art.each((x, y) => art.alpha(x, y, 0.5 + 0.3 * Math.sin(x * 0.9 + Math.sin(y * 0.7) * 2) + (edge.rand() - 0.5) * 0.3))
-  return art.tex()
-})()
-/** Складки мяса на стенах; цвет даёт сам нарост. */
-const FOLDS = (() => {
-  const art = new Art(96, 72, 24), g = (k: number) => Math.round(k * 255) * 0x10101
-  art.each((x, y) => art.set(x, y, g(0.7)))
-  for (let i = 0; i < 46; i++) { const x = Math.floor(art.rand() * 96), y = Math.floor(art.rand() * 72), w = 7 + Math.floor(art.rand() * 9); for (let k = 0; k < w; k++) { const up = Math.round(Math.sin((k / w) * Math.PI) * 2.4); art.set(x + k, y + up, g(1)); art.set(x + k, y + up - 1, g(0.85)); art.set(x + k, y + up - 2, g(0.4)) } }
-  for (let i = 0; i < 30; i++) art.stamp(Math.floor(art.rand() * 96), Math.floor(art.rand() * 72), ['.a.', 'akb', '.b.'], { a: g(1), b: g(0.5), k: g(0.2) })
-  return art.tex()
-})()
-const folds: Paint = { mode: 'floor', tex: FOLDS }
+/** Плавный шум 0…1 для пятен на полу. */
+const patches = (x: number, z: number) => 0.5 + 0.25 * Math.sin(x * 0.27 + Math.sin(z * 0.21) * 1.9) + 0.25 * Math.sin(z * 0.33 + Math.sin(x * 0.17) * 2.3)
 
 /** Улей: живые стены, жилы на полу и растения, которые светят вместо ламп. */
 export function buildHiveView(level: Level): THREE.Group {
@@ -99,10 +61,11 @@ export function buildHiveView(level: Level): THREE.Group {
       const mesh = new THREE.InstancedMesh(geo, mat, part.length)
       part.forEach((o, i) => { mesh.setMatrixAt(i, o.m); mesh.setColorAt(i, o.c) })
       mesh.computeBoundingSphere()
+      mesh.receiveShadow = true
       group.add(mesh)
     }
   }
-  const flesh = (light: number) => new THREE.Color().setHSL(0.86 + rand() * 0.09, 0.2 + rand() * 0.16, (0.19 + rand() * 0.08) * light), white = () => new THREE.Color().setScalar(0.75 + rand() * 0.45)
+  const flesh = (light: number) => new THREE.Color().setHSL(0.86 + rand() * 0.09, 0.2 + rand() * 0.16, (0.12 + rand() * 0.07) * light), white = () => new THREE.Color().setScalar(0.75 + rand() * 0.45)
   const low: Item[] = [], high: Item[] = [], ribs: Item[] = [], sores: Item[] = [], pillars: Item[] = [], veins: Item[] = [], sprouts: Item[] = [], pebbles: Item[] = []
   for (let cz = 0; cz < grid.h; cz++) for (let cx = 0; cx < grid.w; cx++) {
     const x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL
@@ -110,7 +73,7 @@ export function buildHiveView(level: Level): THREE.Group {
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && !grid.isSolid(cx + i, cz + j)) open++
     const spot = () => [x + (rand() - 0.5) * 1.8, z + (rand() - 0.5) * 1.8] as const
     if (!grid.isSolid(cx, cz)) {
-      if (rand() < 0.16) veins.push(item(x, 0.01, z, 1, 1, 1, white()))
+      if (rand() < 0.3) veins.push(item(x, 0.01, z, 1, 1, 1, white()))
       if (open < 8 && rand() < 0.5) { const [px, pz] = spot(), s = 0.5 + rand() * 0.7; sprouts.push(item(px, 0, pz, s, s, s, new THREE.Color([0x35d8ff, 0xa85cff, 0x5dff7a, 0xff4f9a][Math.floor(rand() * 4)]))) }
       for (let i = 0; i < 2; i++) if (rand() < 0.35) { const [px, pz] = spot(), s = 0.08 + rand() * 0.16; pebbles.push(item(px, s * 0.3, pz, s, s * 0.7, s, flesh(1.7), 1)) }
       continue
@@ -123,7 +86,7 @@ export function buildHiveView(level: Level): THREE.Group {
     if (rand() < 0.3) ribs.push(item(x, 0.4, z, 1, 0.9 + rand() * 0.4, 1, white(), 0.5))
     if (rand() < 0.22) sores.push(item(x, 0.7 + rand() * 1.6, z, 1, 1, 1, new THREE.Color(rand() < 0.6 ? 0x8dff4a : 0xffa02e)))
   }
-  const rough = (kind: 'wall' | 'world') => withVision(new THREE.MeshLambertMaterial(), kind, { paint: folds })
+  const rough = (kind: 'wall' | 'world') => withVision(new THREE.MeshLambertMaterial({ flatShading: true }), kind)
   instances(ball, low, rough('world'))
   instances(ball, high, rough('wall'))
   // Костяные дуги торчат из стен.
@@ -142,7 +105,19 @@ export function buildHiveView(level: Level): THREE.Group {
   instances(sculpt(([[0, 0, 0.42], [0.2, 0.12, 0.28], [-0.16, 0.18, 0.33], [0.05, -0.22, 0.22]] as const).flatMap(([x, z, h]) => [limb([x, 0, z], [x * 1.3, h, z * 1.3], 0.025, 0.018, 0x555555, 0, 3), { geo: ball, color: 0xffffff, at: [x * 1.3, h, z * 1.3] as V, scale: [0.06, 0.075, 0.06] as V, glow: 1.1 }])), sprouts, withVision(tinted(), 'world'))
   instances(stone, pebbles, rough('world'))
 
-  buildFloor(group, grid, { mode: 'floor', tex: CRUST, alt: FLESH, mix: '(0.42 + 0.3 * sin(vWPos.x * 0.27 + sin(vWPos.z * 0.21) * 1.9) + 0.3 * sin(vWPos.z * 0.33 + sin(vWPos.x * 0.17) * 2.3))' }, undefined, (cx, cz) => { for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!grid.isSolid(cx + i, cz + j)) return true; return false })
+  // Пол: бугристая плоть с пятнами.
+  const base = new THREE.PlaneGeometry(grid.worldW, grid.worldH, grid.w * 2, grid.h * 2).rotateX(-Math.PI / 2).translate(grid.worldW / 2, 0, grid.worldH / 2), p = base.attributes.position
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + (rand() - 0.5) * 0.45, (rand() - 1) * 0.12, p.getZ(i) + (rand() - 0.5) * 0.45)
+  const ground = base.toNonIndexed(), gp = ground.attributes.position, colors = new Float32Array(gp.count * 3), soil = new THREE.Color(0x4a3a46), creep = new THREE.Color(0x5e3350), c = new THREE.Color()
+  for (let i = 0; i < gp.count; i += 3) {
+    c.lerpColors(soil, creep, THREE.MathUtils.smoothstep(patches(gp.getX(i), gp.getZ(i)) + (rand() - 0.5) * 0.2, 0.25, 0.65)).multiplyScalar(0.72 + rand() * 0.36)
+    for (let j = 0; j < 3; j++) colors.set([c.r, c.g, c.b], (i + j) * 3)
+  }
+  ground.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  ground.computeVertexNormals()
+  const floor = new THREE.Mesh(ground, withVision(tinted(), 'world'))
+  floor.receiveShadow = true
+  group.add(floor)
 
   const mat = withVision(tinted(), 'world')
   for (const o of level.props) {
@@ -150,6 +125,7 @@ export function buildHiveView(level: Level): THREE.Group {
     m.position.set(o.x, 0, o.z)
     m.rotation.y = o.rot
     m.scale.setScalar(o.scale)
+    m.castShadow = true
     group.add(m)
   }
   group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false })

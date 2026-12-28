@@ -1,142 +1,123 @@
-@font-face { font-family: Handjet; font-weight: 600; src: url('/fonts/handjet-wide.woff'); }
-/* Всё меряется в пикселях игры: --px задаёт вид. Буквы мельче этих пикселей, чтобы текст легко читался. */
-:root { --px: 2px; --small: calc(var(--px) * 8.5); --big: calc(var(--px) * 17); --text: calc((var(--px) + 1px) * 8);
-  --wood: #2a1a20; --edge: #7a5a3c; --gold: #ffb45a; --ink: #120a14; }
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #000; color: #f0e4c8; font: 600 var(--small)/1.05 Handjet, sans-serif; font-synthesis: none; user-select: none; }
-#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; image-rendering: pixelated; cursor: var(--aim, crosshair); }
-.art { display: block; width: 100%; height: 100%; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #020206; color: #e9dfcb; font: 15px/1.4 Georgia, 'Times New Roman', serif; user-select: none; }
+#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block;
+  cursor: url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='32' height='32' fill='none' stroke-linecap='round'><g stroke='black' stroke-width='4' opacity='.6'><circle cx='16' cy='16' r='8'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6'/></g><g stroke='%23ffb45a' stroke-width='2'><circle cx='16' cy='16' r='8'/><path d='M16 3v6M16 23v6M3 16h6M23 16h6'/></g></svg>") 16 16, crosshair; }
 #vignette, #hurt, #hud, #screen, #fade { position: fixed; inset: 0; pointer-events: none; }
-#hurt { opacity: 0; box-shadow: inset 0 0 0 calc(var(--px) * 3) rgb(224 40 20 / .8), inset 0 0 0 calc(var(--px) * 7) rgb(180 16 10 / .45), inset 0 0 0 calc(var(--px) * 13) rgb(140 6 6 / .3); }
+#vignette { background: radial-gradient(ellipse at center, transparent 55%, rgb(0 0 4 / .6)); }
+/* На корабле темнота подступает к краям экрана. */
+[data-level='ship'] #vignette { background: radial-gradient(ellipse at center, transparent 34%, rgb(3 2 4 / .55) 72%, rgb(4 0 1 / .88)); }
+[data-level='city'] #vignette { background: radial-gradient(ellipse at center, transparent 62%, rgb(16 4 34 / .5)); }
+[data-level='hive'] #vignette { background: radial-gradient(ellipse at center, transparent 55%, rgb(14 2 22 / .62)); }
+[data-level='gauntlet'] #vignette { background: radial-gradient(ellipse at center, transparent 58%, rgb(6 8 20 / .55)); }
+[data-level='hell'] #vignette { background: radial-gradient(ellipse at center, transparent 52%, rgb(40 4 0 / .62)); }
+#hurt { background: radial-gradient(ellipse at center, transparent 45%, rgb(170 10 0 / .75)); opacity: 0; }
+#bars { position: absolute; left: 24px; bottom: 22px; width: 260px; display: grid; gap: 6px; }
+.bar { position: relative; height: 24px; background: #150c0a; border: 2px solid #6b5337; border-radius: 4px; overflow: hidden; }
+.bar i { position: absolute; inset: 0; transform-origin: left; }
+.bar span { position: absolute; inset: 0; text-align: center; font-size: 14px; line-height: 20px; text-shadow: 0 1px 2px #000; }
+#health-fill { background: linear-gradient(#d8452f, #8a1a12); }
+#health.poisoned #health-fill { background: linear-gradient(#86b52c, #3f6312); }
+#mana-fill { background: linear-gradient(#4a86f0, #1b3b96); }
+#shield { border-color: #5f9fd0; }
+#shield-fill { background: linear-gradient(#a9ecff, #2f8fc4); }
+#items { display: flex; gap: 6px; }
+#items span { width: 40px; height: 40px; padding: 4px; background: #2a1a12; border: 2px solid #b08a4e; border-radius: 6px; }
+#items svg, #card svg { display: block; width: 100%; height: 100%; }
 [hidden] { display: none !important; }
-/* Контур в пиксель вокруг букв: текст читается на любом полу. */
-#hud { --o: calc(var(--px) * .75); --line: var(--o) 0 #000, calc(var(--o) * -1) 0 #000, 0 var(--o) #000, 0 calc(var(--o) * -1) #000, var(--o) var(--o) #000, calc(var(--o) * -1) var(--o) #000, var(--o) calc(var(--o) * -1) #000, calc(var(--o) * -1) calc(var(--o) * -1) #000; }
-
-/* Рамка со срезанными углами: чёрный контур, цветная кромка и блик сверху. */
-.bar, .skill, #items span, #map.small, #card, #obelisk button, #difficulties button, #lesson button, #map-hint {
-  --c: var(--edge); background: var(--wood); border: 0 solid;
-  box-shadow: inset 0 0 0 var(--px) var(--c), inset 0 calc(var(--px) * 2) 0 0 rgb(255 255 255 / .16), inset 0 calc(var(--px) * -2) 0 0 rgb(0 0 0 / .35), var(--px) 0 #000, calc(var(--px) * -1) 0 #000, 0 var(--px) #000, 0 calc(var(--px) * -1) #000; }
-
-#bars { position: absolute; left: calc(var(--px) * 10); bottom: calc(var(--px) * 10); width: calc(var(--px) * 124); display: grid; gap: calc(var(--px) * 4); }
-.bar { position: relative; height: calc(var(--px) * 13); overflow: hidden; }
-.bar i { position: absolute; inset: calc(var(--px) * 2); transform-origin: left; background: linear-gradient(var(--hi) 0 25%, var(--mid) 25% 72%, var(--lo) 72%); }
-.bar span { position: absolute; inset: 0; text-align: center; line-height: calc(var(--px) * 14); text-shadow: var(--line); }
-#health-fill { --hi: #ff8a6a; --mid: #d83a28; --lo: #8a1a1c; }
-#health.poisoned #health-fill { --hi: #c8f070; --mid: #78b030; --lo: #3a6a20; }
-#mana-fill { --hi: #8fc0ff; --mid: #3a72e8; --lo: #1e3a98; }
-#shield { --c: #5f9fd0; }
-#shield-fill { --hi: #e8fbff; --mid: #7fd0f0; --lo: #3a88b8; }
-#items { display: flex; gap: calc(var(--px) * 4); }
-#items span { width: calc(var(--px) * 22); height: calc(var(--px) * 22); padding: calc(var(--px) * 3); --c: #c8964e; }
-
-#foes { position: absolute; top: calc(var(--px) * 9); right: calc(var(--px) * 11); font-size: var(--text); line-height: 1; text-shadow: var(--line); }
-#shrines { position: absolute; top: calc(var(--px) * 11 + var(--text)); right: calc(var(--px) * 11); color: #d3a8ff; text-shadow: var(--line); }
-#status { position: absolute; left: calc(var(--px) * 11); top: calc(var(--px) * 9); line-height: 1.3; text-shadow: var(--line); }
-#place { font-size: var(--text); line-height: 1.1; color: var(--gold); }
-
-#skills { position: absolute; left: 50%; bottom: calc(var(--px) * 10); transform: translateX(-50%); display: flex; gap: calc(var(--px) * 5); }
-.skill { position: relative; width: calc(var(--px) * 28); height: calc(var(--px) * 30); overflow: hidden; }
-.skill > span { position: absolute; left: calc(var(--px) * 6); top: calc(var(--px) * 4); width: calc(var(--px) * 17); height: calc(var(--px) * 17); }
-/* Клавиша и цена — на своих тёмных плашках, чтобы не спорить со значком. */
-.skill b, .skill em { position: absolute; z-index: 2; background: #140b12; font-size: calc(var(--px) * 7.5); font-style: normal; font-weight: 600; line-height: calc(var(--px) * 8); }
-.skill b { left: calc(var(--px) * 1); right: calc(var(--px) * 1); bottom: calc(var(--px) * 1); text-align: center; color: #fff4d8; }
-#skill-shield b { font-size: calc(var(--px) * 6.8); }
+#foes { position: absolute; top: 20px; right: 24px; font-size: 18px; text-shadow: 0 1px 4px #000; }
+#skills { position: absolute; left: 50%; bottom: 22px; transform: translateX(-50%); display: flex; gap: 10px; }
+.skill { position: relative; width: 56px; height: 56px; background: #2a1a12; border: 2px solid #6b5337; border-radius: 6px; overflow: hidden; }
+.skill span { position: absolute; inset: 0; text-align: center; font-size: 28px; line-height: 46px; }
+.skill b { position: absolute; left: 0; right: 0; bottom: 1px; text-align: center; font-size: 12px; font-weight: normal; line-height: 13px; text-shadow: 0 0 3px #000, 0 0 3px #000; }
 /* Тёмная шторка показывает, сколько осталось ждать. */
-.skill i { position: absolute; inset: calc(var(--px) * 1); z-index: 1; background: rgb(8 4 12 / .76); transform-origin: top; transform: scaleY(0); }
-.skill em { right: calc(var(--px) * 1); top: calc(var(--px) * 1); padding: 0 calc(var(--px) * 1.5); color: #9cd0ff; }
-.skill.ready { --c: var(--gold); }
+.skill i { position: absolute; inset: 0; z-index: 1; background: rgb(0 0 0 / .72); transform-origin: top; transform: scaleY(0); }
+.skill em { position: absolute; right: 3px; top: 1px; z-index: 2; font-size: 11px; font-style: normal; line-height: 13px; color: #9cc4ff; text-shadow: 0 0 3px #000, 0 0 3px #000; }
+.skill.ready { border-color: #ffb45a; }
 /* Навык ещё не найден. */
-.skill.locked { --c: #4a3a3a; }
-.skill.locked > span { opacity: .2; filter: grayscale(1); }
+.skill.locked { border-color: #4a3a2a; }
+.skill.locked > span { opacity: .22; filter: grayscale(1); }
 .skill.locked :is(em, i, .level) { display: none; }
-.skill.locked::after { content: ''; position: absolute; left: calc(var(--px) * 6); top: calc(var(--px) * 4); width: calc(var(--px) * 16); height: calc(var(--px) * 16); background: var(--lock) center / 100% 100%; }
+.skill.locked::after { content: '🔒'; position: absolute; inset: 0; text-align: center; font-size: 17px; line-height: 44px; }
 .skill.poor em { color: #ff7a6a; }
 /* Уровень заклинания: пять делений вдоль левого края. */
-.skill .level { position: absolute; left: calc(var(--px) * 2); top: calc(var(--px) * 3); z-index: 2; width: calc(var(--px) * 3); height: calc(var(--px) * 20); background: repeating-linear-gradient(0deg, transparent 0 calc(var(--px) * 3), var(--wood) calc(var(--px) * 3) calc(var(--px) * 4)), linear-gradient(0deg, #ffd24a var(--level), #0a060c var(--level)); }
-#power { position: absolute; left: 50%; bottom: calc(var(--px) * 34); transform: translateX(-50%); white-space: nowrap; color: #ff8fc0; text-shadow: var(--line); }
-#power .mana { color: #8fc4ff; }
+.skill .level { position: absolute; left: 3px; bottom: 16px; z-index: 2; width: 5px; height: 29px; background: repeating-linear-gradient(0deg, transparent 0 5px, #2a1a12 5px 6px), linear-gradient(0deg, #ffd24a var(--level), #0009 var(--level)); }
+#shrines { position: absolute; top: 46px; right: 24px; color: #c9a4ff; text-shadow: 0 1px 4px #000; }
+#power .mana { color: #7fb4ff; }
 #power .regen { color: #ffd257; }
-#power .life { color: #7df07d; }
-
-.note, .label { position: absolute; left: 0; top: 0; }
-.note { animation: note 2.2s steps(22) forwards; }
-.note span, .label span { display: block; width: max-content; transform: translate(-50%, -100%); font-size: var(--text); line-height: 1; text-shadow: var(--line); }
-.note span { color: #ff8fbe; }
+#power .life { color: #6df06d; }
+.note { position: absolute; left: 0; top: 0; animation: note 2.2s forwards; }
+.note span { display: block; width: max-content; transform: translate(-50%, -100%); font-size: 19px; font-weight: bold; text-shadow: 0 0 4px #000, 0 1px 3px #000, 0 0 12px #000; color: #ff8fbe; }
 .note.mana span { color: #8fc0ff; }
 .note.regen span { color: #ffd257; }
-.note.life span { color: #7df07d; }
-.label span { color: #ffe2a8; }
+.note.life span { color: #6df06d; font-size: 22px; }
 @keyframes note { 0% { opacity: 0; margin-top: 10px; } 10% { opacity: 1; margin-top: 0; } 70% { opacity: 1; } 100% { opacity: 0; margin-top: -34px; } }
-@keyframes appear { from { opacity: 0; } }
-
-/* Окна поверх игры: тёмная сетка через пиксель вместо размытой тени. */
-#obelisk, #lesson, #menu { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: calc(var(--px) * 5); padding: calc(var(--px) * 6); overflow: auto; text-align: center; pointer-events: auto; text-shadow: none;
-  background: conic-gradient(rgb(10 5 16 / .94) 25%, rgb(10 5 16 / .74) 0 50%, rgb(10 5 16 / .94) 0 75%, rgb(10 5 16 / .74) 0) 0 0 / calc(var(--px) * 2) calc(var(--px) * 2); }
-#obelisk, #lesson { animation: appear .3s steps(4); }
-#menu { z-index: 7; }
-#obelisk h2, #lesson h2, #lesson h3, #menu h2 { margin: 0; font-size: var(--big); line-height: 1; font-weight: 600; }
-#obelisk h2 { color: #d3b3ff; text-shadow: 0 var(--px) #5a2ea8, 0 calc(var(--px) * 2) #000; }
-#obelisk p, #menu p { margin: 0 0 calc(var(--px) * 3); font-size: var(--text); line-height: 1.1; }
-#choices { display: flex; flex-wrap: wrap; max-width: calc(var(--px) * 480); justify-content: center; gap: calc(var(--px) * 6); }
-#obelisk button, #difficulties button, #lesson button { font: inherit; color: inherit; cursor: pointer; }
-#obelisk button { --c: #7a52b8; background: #1d1428; }
-#obelisk button:not(:disabled):hover { --c: #d3b3ff; background: #34204e; }
+#obelisk { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: 10px; padding: 16px; overflow: auto; text-align: center; background: rgb(6 2 14 / .66); pointer-events: auto; animation: appear .3s; }
+#obelisk h2 { margin: 0; font-size: 32px; font-weight: normal; color: #d3b3ff; text-shadow: 0 0 24px #7a3cff; }
+#obelisk p { margin: 0 0 8px; }
+#choices { display: flex; flex-wrap: wrap; max-width: 700px; justify-content: center; gap: 12px; }
+#obelisk button { font: inherit; color: inherit; cursor: pointer; background: #1d1424; border: 2px solid #6d4aa0; border-radius: 8px; }
+#obelisk button:not(:disabled):hover { background: #32204a; border-color: #d3b3ff; }
 #obelisk.locked button { pointer-events: none; }
-#choices button { position: relative; display: flex; flex-direction: column; width: calc(var(--px) * 114); padding: calc(var(--px) * 6) calc(var(--px) * 6) calc(var(--px) * 5); line-height: 1.15; }
+#choices button { position: relative; display: flex; flex-direction: column; width: 162px; padding: 12px 8px; }
 #choices button:disabled { opacity: .6; cursor: default; }
-#choices .icon { width: calc(var(--px) * 32); height: calc(var(--px) * 32); margin: 0 auto calc(var(--px) * 3); }
-#choices .icon + span { font-size: calc(var(--text) * .9); line-height: 1; color: #fff4d8; white-space: nowrap; }
-#choices .key { position: absolute; left: calc(var(--px) * 5); top: calc(var(--px) * 4); font-size: var(--text); line-height: 1; color: var(--gold); }
-#choices .rank { color: #ffd24a; margin: calc(var(--px) * 2) 0 calc(var(--px) * 3); }
-#choices .row { display: flex; justify-content: space-between; gap: calc(var(--px) * 2); text-align: left; }
-#choices .row b { font-weight: 600; color: #8fe08a; white-space: nowrap; }
+#choices .icon { font-size: 38px; line-height: 46px; }
+#choices .key { position: absolute; left: 10px; top: 6px; color: #ffb45a; }
+#choices .rank { color: #ffd24a; margin-bottom: 6px; }
+#choices .row { display: flex; justify-content: space-between; gap: 4px; font-size: 13px; text-align: left; }
+#choices .row b { font-weight: normal; color: #8fe08a; white-space: nowrap; }
 #choices .row.cost b { color: #9cc4ff; }
-#obelisk #later { padding: calc(var(--px) * 4) calc(var(--px) * 9); }
-#obelisk #later b, #lesson button b { color: var(--gold); font-weight: 600; }
-#menu h2 { color: var(--gold); text-shadow: 0 var(--px) #b04018, 0 calc(var(--px) * 2) #000; }
-#menu p { color: #d8c8a4; }
-#difficulties { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--px) * 9); }
-#difficulties button { --c: #c8964e; position: relative; display: flex; flex-direction: column; width: calc(var(--px) * 136); padding: calc(var(--px) * 10) calc(var(--px) * 9); }
-#difficulties button:hover { --c: #ffe0a0; background: #4a2f2a; }
-#difficulties .key { position: absolute; left: calc(var(--px) * 7); top: calc(var(--px) * 6); font-size: var(--text); line-height: 1; color: var(--gold); }
-#difficulties .icon { width: calc(var(--px) * 48); height: calc(var(--px) * 48); margin: 0 auto; }
-#difficulties .name { display: grid; place-items: center; min-height: calc(var(--px) * 52); font-size: var(--text); line-height: 1.1; color: #ffe2a8; }
-#difficulties .row { display: flex; justify-content: space-between; }
-#difficulties .row b { font-weight: 600; color: #8fe08a; }
-#lesson h2 { font-size: var(--text); color: #d8c8a4; }
-#lesson-icon { width: calc(var(--px) * 48); height: calc(var(--px) * 48); }
-#lesson h3 { color: var(--gold); text-shadow: 0 var(--px) #b04018, 0 calc(var(--px) * 2) #000; }
-#lesson p { margin: 0; max-width: calc(var(--px) * 270); font-size: var(--text); line-height: 1.15; }
-#lesson p b { font-weight: 600; color: #ffd257; }
-#lesson #lesson-best { color: #8fe08a; }
-#lesson button { --c: #c8964e; margin-top: calc(var(--px) * 5); padding: calc(var(--px) * 5) calc(var(--px) * 12); font-size: var(--text); line-height: 1; }
-#lesson button:hover { --c: #ffe0a0; background: #4a2f2a; }
-
-#map { position: absolute; image-rendering: pixelated; }
-#map.small { top: calc(var(--px) * 24 + var(--text)); right: calc(var(--px) * 11); width: calc(var(--px) * 108); height: calc(var(--px) * 88); background: rgb(12 7 14 / .72); }
+#obelisk #later { margin-top: 8px; padding: 6px 18px; }
+#obelisk #later b { color: #ffb45a; font-weight: normal; }
+#menu { position: absolute; inset: 0; z-index: 7; display: grid; align-content: center; justify-items: center; gap: 12px; padding: 16px; overflow: auto; text-align: center; background: rgb(10 5 4 / .88); pointer-events: auto; }
+#menu h2 { margin: 0; font-size: 38px; font-weight: normal; color: #ffb45a; text-shadow: 0 0 24px #c2410c; }
+#menu p { margin: 0 0 14px; color: #cdb893; }
+#difficulties { display: flex; flex-wrap: wrap; justify-content: center; gap: 18px; }
+#difficulties button { position: relative; display: flex; flex-direction: column; width: 250px; padding: 20px 18px; font: inherit; color: inherit; cursor: pointer; background: #2a1a12; border: 2px solid #b08a4e; border-radius: 10px; }
+#difficulties button:hover { background: #47301c; border-color: #ffd28a; }
+#difficulties .key { position: absolute; left: 14px; top: 10px; font-size: 18px; color: #ffb45a; }
+#difficulties .icon { font-size: 58px; line-height: 72px; }
+#difficulties .name { display: grid; place-items: center; min-height: 76px; margin-bottom: 10px; font-size: 20px; line-height: 1.25; color: #ffe2a8; }
+#difficulties .row { display: flex; justify-content: space-between; font-size: 15px; }
+#difficulties .row b { font-weight: normal; color: #8fe08a; }
+#lesson { position: absolute; inset: 0; z-index: 5; display: grid; align-content: center; justify-items: center; gap: 8px; padding: 16px; overflow: auto; text-align: center; background: radial-gradient(ellipse at center, rgb(16 8 4 / .92) 0 22%, rgb(8 4 6 / .62) 60%); pointer-events: auto; animation: appear .3s; }
+#lesson h2 { margin: 0; font-size: 20px; font-weight: normal; color: #cdb893; }
+#lesson-icon { font-size: 76px; line-height: 92px; filter: drop-shadow(0 0 22px #ff8a2a); }
+#lesson h3 { margin: 0; font-size: 38px; line-height: 1.15; font-weight: normal; color: #ffb45a; text-shadow: 0 0 24px #c2410c; }
+#lesson p { margin: 0; max-width: 440px; font-size: 17px; }
+#lesson p b { font-size: 20px; font-weight: normal; color: #ffd257; }
+#lesson #lesson-best { color: #8fe08a; font-size: 18px; }
+#lesson button { margin-top: 12px; padding: 8px 24px; font: inherit; color: inherit; cursor: pointer; background: #2a1a12; border: 2px solid #b08a4e; border-radius: 8px; }
+#lesson button:hover { background: #47301c; border-color: #ffd28a; }
+#lesson button b { color: #ffb45a; font-weight: normal; }
+.label { position: absolute; left: 0; top: 0; }
+.label span { display: block; width: max-content; transform: translate(-50%, -100%); font-size: 18px; color: #ffe2a8; text-shadow: 0 0 4px #000, 0 1px 3px #000, 0 0 12px #000; }
+@keyframes appear { from { opacity: 0; } }
+#power { position: absolute; left: 50%; bottom: 64px; transform: translateX(-50%); white-space: nowrap; color: #ff7ab0; text-shadow: 0 1px 4px #000; }
+#status { position: absolute; left: 24px; top: 20px; font-size: 15px; line-height: 1.45; text-shadow: 0 1px 4px #000, 0 0 3px #000; }
+#place { font-size: 18px; color: #ffb45a; }
+#map { position: absolute; }
+#map.small { top: 76px; right: 24px; width: 216px; height: 176px; background: rgb(8 5 10 / .55); border: 2px solid #6b5337; border-radius: 6px; }
 /* Большая карта лежит поверх игры, но под полосками и умениями. */
-#map.large { inset: 0; z-index: -1; width: 100%; height: 100%; background: rgb(8 4 12 / .55); }
-#map-hint { position: absolute; top: calc(var(--px) * 117 + var(--text)); right: calc(var(--px) * 11); width: calc(var(--px) * 108); padding: calc(var(--px) * 2) 0; text-align: center; line-height: 1.1; background: rgb(12 7 14 / .8); --c: transparent; }
-#map-hint b { color: var(--gold); font-weight: 600; }
+#map.large { inset: 0; z-index: -1; width: 100%; height: 100%; background: rgb(5 3 10 / .5); }
+#map-hint { position: absolute; top: 260px; right: 24px; box-sizing: border-box; width: 220px; padding: 3px 0; text-align: center; font-size: 13px; background: rgb(8 5 10 / .7); border-radius: 6px; }
+#map-hint b { color: #ffb45a; font-weight: normal; }
 #map-hint:has(+ #map.large) .open, #map-hint:has(+ #map.small) .close { display: none; }
-#map-hint:has(+ #map.large) { top: calc(var(--px) * 24 + var(--text)); }
+#map-hint:has(+ #map.large) { top: 76px; }
 /* Карточка награды занимает то же место. */
 #map.small:has(+ #card.on), #map-hint:has(+ #map + #card.on) { visibility: hidden; }
-#toast { position: absolute; left: 50%; top: calc(var(--px) * 42); width: max-content; max-width: calc(100% - var(--px) * 260); text-align: center; transform: translateX(-50%); font-size: var(--text); line-height: 1; color: var(--gold); text-shadow: var(--line); opacity: 0; transition: opacity .4s steps(4); }
+#toast { position: absolute; left: 50%; top: 24px; transform: translateX(-50%); font-size: 18px; color: #ffb45a; text-shadow: 0 1px 4px #000; opacity: 0; transition: opacity .4s; }
 #toast.on { opacity: 1; }
-#card { --c: #c8964e; position: absolute; right: calc(var(--px) * 11); top: calc(var(--px) * 24 + var(--text)); width: calc(var(--px) * 160); padding: calc(var(--px) * 9) calc(var(--px) * 9); text-align: center; opacity: 0; transform: translateY(calc(var(--px) * -6)); transition: opacity .3s steps(3), transform .3s steps(3); }
+#card { position: absolute; right: 24px; top: 60px; width: 320px; padding: 16px 20px; text-align: center; background: rgb(20 12 8 / .88); border: 2px solid #b08a4e; border-radius: 8px; opacity: 0; transform: translateY(-14px); transition: opacity .4s, transform .4s; }
 #card.on { opacity: 1; transform: none; }
-#card h2 { margin: 0 0 calc(var(--px) * 5); font-size: var(--text); line-height: 1.05; font-weight: 600; color: var(--gold); }
-#card h3 { margin: calc(var(--px) * 4) 0 calc(var(--px) * 2); font-size: var(--text); line-height: 1.05; font-weight: 600; }
-#card p { margin: 0; line-height: 1.2; }
-#card-icon { width: calc(var(--px) * 32); height: calc(var(--px) * 32); margin: 0 auto; }
-#card #card-bonus { margin: calc(var(--px) * 3) 0; color: #8fe08a; }
+#card h2 { margin: 0 0 8px; font-size: 22px; font-weight: normal; color: #ffb45a; }
+#card h3 { margin: 6px 0 2px; font-size: 18px; font-weight: normal; }
+#card p { margin: 0; font-size: 14px; }
+#card-icon { width: 72px; height: 72px; margin: 0 auto; font-size: 56px; line-height: 72px; }
+#card #card-bonus { margin: 6px 0; font-size: 18px; color: #8fe08a; }
 #card #card-next { color: #9cc4ff; }
-#fade { background: #000; opacity: 0; transition: opacity .4s steps(6); }
+#fade { background: #000; opacity: 0; transition: opacity .4s; }
 #fade.on { opacity: 1; }
-#screen { display: grid; place-content: center; text-align: center; background: rgb(4 2 8 / .78); transition: opacity .5s steps(6); }
+#screen { display: grid; place-content: center; text-align: center; background: rgb(2 2 6 / .72); transition: opacity .5s; }
 #screen.off { opacity: 0; }
-#screen h1 { margin: 0; font-size: calc(var(--px) * 38); line-height: 1; font-weight: 600; color: var(--gold); text-shadow: 0 calc(var(--px) * 2) #b04018, 0 calc(var(--px) * 4) #3a1420; }
-#screen p { margin: calc(var(--px) * 6) 0 0; font-size: var(--text); }
-/* В узком окне полоски встают над навыками, а не под ними. */
-@media (max-aspect-ratio: 5/3) { #bars { bottom: calc(var(--px) * 56); } }
+#screen h1 { margin: 0; font-size: 56px; font-weight: normal; letter-spacing: .04em; color: #ffb45a; text-shadow: 0 0 30px #c2410c; }
+#screen p { margin: 12px 0 0; font-size: 18px; }

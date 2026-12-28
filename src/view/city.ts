@@ -5,59 +5,27 @@ import type { Lamp, Level } from '../sim/level.ts'
 import type { World } from '../sim/world.ts'
 import { TUNING } from '../sim/world.ts'
 import { withVision } from './materials.ts'
-import { Art, FLOOR_H, FLOOR_W, cellHash, slabFloor, spot, tones } from './paint.ts'
 import { limb } from './rig.ts'
 import { sculpt, tinted, type Part } from './shapes.ts'
-import { buildFloor, buildShell, footShade } from './stage.ts'
 
 const HEIGHT = 4.8
 type V = [number, number, number]
 type Item = { m: THREE.Matrix4; c: THREE.Color }
 const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.IcosahedronGeometry(1, 1)
 const b = (color: number, at: V, scale: V, glow = 0, rot: V = [0, 0, 0]): Part => ({ geo: box, color, at, scale, rot, glow })
-const DARK = 0x1b1e28, STEEL = 0x626b7a, WARM = 0xffc27a
+const WALL = 0x4a5264, DARK = 0x1b1e28, STEEL = 0x626b7a, WARM = 0xffc27a, COLD = 0x8fd8ff
 const drawn = (parts: Part[]) => { const g = sculpt(parts); if (!g.attributes.glow) g.setAttribute('glow', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count), 1)); return g }
 
-const TAR = tones(272, 0.028, 7, 0.17, 0.5, 290, 230), PAVE = tones(265, 0.03, 9, 0.24, 0.72, 290, 220), BRICK = tones(285, 0.04, 7, 0.17, 0.56, 300, 230), GLASS = tones(250, 0.06, 5, 0.16, 0.5, 280, 210)
-/** Мокрый асфальт: зерно, заплаты и блики луж. */
-const ROAD = (() => {
-  const art = new Art(FLOOR_W, FLOOR_H, 77)
-  art.each((x, y) => art.set(x, y, TAR[2]))
-  for (let i = 0; i < 26; i++) { const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H), n = 12 + Math.floor(art.rand() * 20); for (let j = 0; j < n; j++) { const q = Math.round((Math.min(j, n - j) * 4) / 3); art.rect(x - q, y + j, q * 2, 1, TAR[i % 2 ? 1 : 3]) } }
-  for (let i = 0; i < 2600; i++) art.rect(Math.floor(art.rand() * FLOOR_W), Math.floor(art.rand() * FLOOR_H), 1 + (i % 2), 1, TAR[i % 3 ? 1 : 4])
-  for (let i = 0; i < 40; i++) art.crack(Math.floor(art.rand() * FLOOR_W), Math.floor(art.rand() * FLOOR_H), 10 + art.rand() * 16, TAR[0], 0.4)
-  for (let i = 0; i < 90; i++) art.rect(Math.floor(art.rand() * FLOOR_W), Math.floor(art.rand() * FLOOR_H), 3 + Math.floor(art.rand() * 6), 1, TAR[5])
-  return art.tex()
-})()
-const WALK = slabFloor(78, PAVE, { slab: (x, z) => cellHash(Math.floor(x), Math.floor(z), 2), base: 4, chips: 0.04, cracks: 40 }).tex()
-const PLAZA = slabFloor(79, PAVE, { slab: (x, z) => cellHash(Math.floor(x / 2), Math.floor(z / 2), 5), base: 3, chips: 0.03, cracks: 50 }).tex()
-/** Крыши: гравий, швы и вентиляция. */
-const ROOF = (() => { const art = new Art(FLOOR_W, FLOOR_H, 80); art.each((x, y) => { const [a, b] = spot(x, y), [c, d] = spot(x, y - 1); art.set(x, y, Math.floor(a / 2) !== Math.floor(c / 2) || Math.floor(b / 2) !== Math.floor(d / 2) ? BRICK[0] : BRICK[1]) }); for (let i = 0; i < 900; i++) art.set(Math.floor(art.rand() * FLOOR_W), Math.floor(art.rand() * FLOOR_H), BRICK[2]); return art.tex() })()
-
-/** Фасады шириной в клетку: стена, витрина под маркизой, ставни, трубы с кондиционером, стеклянный офис. */
-const FACADES = (() => {
-  const high = 54, n = 7, art = new Art(24 * n, high, 81), WARM_LIT = [0xffe0a0, 0xffb85a, 0xc87830], COLD_LIT = [0xd8f8ff, 0x7ad8f0, 0x3a8ab8]
-  for (let p = 0; p < n; p++) {
-    const x = p * 24
-    for (let y = 0; y < high; y++) art.rect(x, y, 24, 1, BRICK[3])
-    for (let y = 4; y < high; y += 4) { art.rect(x, y, 24, 1, BRICK[2]); for (let k = (y % 8) / 4 * 3; k < 24; k += 6) art.rect(x + k, y, 1, 4, BRICK[2]) }
-    art.rect(x, 0, 24, 4, BRICK[1]); art.rect(x, 4, 24, 1, BRICK[4]); art.rect(x, 28, 24, 2, BRICK[4]); art.rect(x, 30, 24, 1, BRICK[6]); art.rect(x, 27, 24, 1, BRICK[0]); art.rect(x, 51, 24, 3, BRICK[2]); art.rect(x, 53, 24, 1, BRICK[6]); art.rect(x, 50, 24, 1, BRICK[0])
-    // Два ряда окон: в одних горит свет, в других только отблеск.
-    const lit = [[0, 1, 0, 0], [1, 0, 2, 0], [0, 0, 1, 0], [0, 2, 0, 0], [2, 2, 0, 2], [0, 0, 0, 1], [0, 0, 0, 0]][p]
-    lit.forEach((on, i) => {
-      const a = x + 3 + (i % 2) * 11, y = 33 + Math.floor(i / 2) * 9, c = on === 1 ? WARM_LIT : COLD_LIT
-      art.rect(a - 1, y - 1, 9, 8, BRICK[0]); art.rect(a - 1, y - 2, 9, 1, BRICK[5])
-      if (on) { art.rect(a, y, 7, 6, c[1], 0.8); art.rect(a, y + 4, 7, 2, c[0], 0.9); art.rect(a, y, 7, 1, c[2], 0.7); art.rect(a + 3, y, 1, 6, BRICK[0]); if (i % 3 === 0) art.rect(a + 1, y, 2, 3, c[2], 0.4) } else { art.rect(a, y, 7, 6, GLASS[1]); for (let k = 0; k < 4; k++) art.set(a + 1 + k, y + 1 + k, GLASS[3]); art.rect(a + 3, y, 1, 6, BRICK[0]) }
-    })
-    if (p === 1) { art.rect(x + 1, 5, 22, 17, BRICK[0]); art.rect(x + 2, 6, 20, 15, WARM_LIT[1], 0.75); art.rect(x + 2, 17, 20, 4, WARM_LIT[0], 0.85); art.rect(x + 11, 6, 1, 15, BRICK[0]); for (const [a, h, c] of [[4, 4, 0x7a3a2a], [8, 6, 0x2a4a5a], [14, 5, 0x5a3a6a], [18, 3, 0x2a4a5a]]) art.rect(x + a, 6, 3, h, c, 0.2); for (let k = 0; k < 24; k++) { const c = Math.floor(k / 4) % 2; art.rect(x + k, 21, 1, 5, c ? 0xd8dce8 : 0xb03050, 0.12); art.set(x + k, 21, c ? 0x8a90a8 : 0x701c38); art.set(x + k, 20, c && k % 4 < 3 ? 0x8a90a8 : 0x701c38) } }
-    if (p === 2) { for (let y = 6; y < 26; y++) art.rect(x + 1, y, 22, 1, PAVE[y % 3 === 0 ? 1 : y % 3 === 1 ? 3 : 4]); art.rect(x + 1, 5, 22, 1, 0xd2a52a); art.stamp(x + 6, 12, ['a.a.aaa.a.a', 'a.a..a..a.a', 'aaa..a..aaa', '..a..a..a.a', '..a.aaa.a.a'], { a: 0x8a3a6a }) }
-    if (p === 3) { for (const [a, c, h] of [[3, PAVE[5], 50], [6, 0x8a5a42, 28]]) { art.rect(x + a, 0, 2, h, c); art.rect(x + a + 1, 0, 1, h, BRICK[1]); for (let y = 10; y < h; y += 14) art.rect(x + a - 1, y, 4, 2, BRICK[5]) } for (const [a, y] of [[11, 14], [13, 33]]) { art.rect(x + a, y, 10, 8, PAVE[6]); art.rect(x + a, y + 7, 10, 1, PAVE[8]); art.rect(x + a, y, 10, 1, PAVE[2]); art.stamp(x + a + 1, y + 1, ['.kkkk.', 'kddddk', 'kdkkdk', 'kddddk', '.kkkk.'], { k: BRICK[0], d: PAVE[4] }); art.set(x + a + 8, y + 2, 0x3dff9a, 1) } }
-    if (p === 4) { art.rect(x + 1, 5, 22, 22, GLASS[0]); for (let i = 0; i < 6; i++) { const a = x + 2 + (i % 3) * 7, y = 6 + Math.floor(i / 3) * 11; art.rect(a, y, 6, 10, i === 1 || i === 5 ? COLD_LIT[1] : GLASS[2], i === 1 || i === 5 ? 0.6 : 0); for (let k = 0; k < 4; k++) art.rect(a + k, y + 3 + k, 2, 1, i === 1 || i === 5 ? COLD_LIT[0] : GLASS[4], i === 1 || i === 5 ? 0.7 : 0) } }
-    if (p === 5) { art.rect(x + 7, 4, 10, 19, BRICK[0]); art.rect(x + 8, 4, 8, 18, 0x4a3048); art.rect(x + 9, 13, 6, 7, 0x6a4668); art.rect(x + 9, 5, 6, 6, 0x5a3a58); art.set(x + 14, 11, 0xffd070, 0.8); art.rect(x + 9, 24, 6, 1, 0xffe0a0, 1); art.rect(x + 10, 22, 4, 1, 0xffb85a, 0.7) }
-    if (p === 6) { for (const [a, c] of [[3, 0x9a4060], [11, 0x4060a0], [17, 0xa08030]]) { art.rect(x + a, 10, 6, 9, c); art.rect(x + a, 18, 6, 1, 0xd8dce8); art.rect(x + a + 1, 12, 4, 1, 0xd8dce8); art.rect(x + a + 1, 14, 3, 1, BRICK[0]) } }
-  }
-  return art.tex()
-})()
+/** Фасады лицом к +z шириной в клетку: бетон с окнами, витрина, ставни, трубы и кондиционеры. */
+const windows = (lit: number[]): Part[] => [0, 1].flatMap((i) => [-0.48, 0.48].map((x, j) => b(lit[i * 2 + j] ? (lit[i * 2 + j] === 1 ? WARM : COLD) : 0x141a26, [x, 3.15 + i * 1.02, 0.05], [0.66, 0.56, 0.06], lit[i * 2 + j] ? 0.45 : 0)))
+const BASE = [b(DARK, [0, 0.2, 0.06], [2, 0.4, 0.14]), b(STEEL, [0, 2.6, 0.12], [2, 0.12, 0.26]), b(DARK, [0, HEIGHT - 0.08, 0.1], [2, 0.16, 0.26])]
+const FACADES: Part[][] = [
+  [...BASE, b(WALL, [0, 1.5, 0.02], [1.92, 2.1, 0.08]), b(DARK, [0, 1.5, 0.05], [0.05, 2.1, 0.06]), ...windows([0, 1, 0, 0])],
+  [...BASE, b(0x2a2230, [0, 1.35, 0.03], [1.8, 1.7, 0.04]), b(WARM, [0, 1.4, 0.05], [1.6, 1.3, 0.03], 0.6), ...[-0.4, 0.4].map((x) => b(DARK, [x, 1.4, 0.08], [0.06, 1.34, 0.05])), ...[-0.5, 0, 0.45].map((x, i) => b([0x7a3a2a, 0x2a4a5a, 0x5a3a6a][i], [x, 0.98, 0.09], [0.3, 0.3 + i * 0.12, 0.06])), b(0xa03048, [0, 2.32, 0.36], [2, 0.08, 0.72], 0, [0.35, 0, 0]), ...windows([1, 0, 2, 0])],
+  [...BASE, ...Array.from({ length: 9 }, (_, i) => b(i % 2 ? 0x565f70 : 0x454d5e, [0, 0.55 + i * 0.22, 0.06], [1.8, 0.2, 0.06])), b(0xd2a52a, [0, 0.46, 0.1], [1.8, 0.08, 0.06]), ...windows([0, 0, 1, 1])],
+  [...BASE, b(WALL, [0, 1.5, 0.02], [1.92, 2.1, 0.08]), limb([-0.7, 0, 0.18], [-0.7, HEIGHT, 0.18], 0.08, 0.08, STEEL, 0, 6), limb([-0.5, 0, 0.16], [-0.5, 2.6, 0.16], 0.05, 0.05, 0x7a4a3a, 0, 5), b(0x9aa4b2, [0.35, 1.9, 0.26], [0.8, 0.56, 0.42]), { geo: new THREE.CylinderGeometry(0.2, 0.2, 0.05, 10).rotateX(Math.PI / 2), color: DARK, at: [0.35, 1.9, 0.48] }, b(0x9aa4b2, [0.42, 3.4, 0.24], [0.7, 0.5, 0.4]), b(0x3dff9a, [0.62, 1.72, 0.48], [0.06, 0.06, 0.03], 2)],
+  [...BASE, b(0x23303e, [0, 1.4, 0.03], [1.86, 1.9, 0.05]), b(COLD, [0, 1.95, 0.06], [1.7, 0.7, 0.03], 0.35), b(COLD, [0, 1.0, 0.06], [1.7, 0.8, 0.03], 0.15), b(DARK, [0, 1.5, 0.08], [1.86, 0.08, 0.06]), ...windows([2, 2, 0, 2])],
+]
 
 // ——— Неон: буквы из светящихся трубок-штрихов на сетке 4×6 ———
 const GLYPH: Record<string, [number, number, number, number][]> = {
@@ -125,39 +93,61 @@ export function buildCityView(level: Level): THREE.Group {
     if (!list.length) return
     const mesh = new THREE.InstancedMesh(geo, withVision(tinted(), kind), list.length)
     list.forEach((o, i) => { mesh.setMatrixAt(i, o.m); mesh.setColorAt(i, o.c) })
+    mesh.receiveShadow = true
     mesh.frustumCulled = false
     group.add(mesh)
   }
   // Створки ворот — не дом: под ними обычная мостовая.
   const leaf = (cx: number, cz: number) => (level.barriers ?? []).some((g) => cx >= g.x && cx < g.x + g.w && cz >= g.z && cz < g.z + g.h)
   const solid = (cx: number, cz: number) => grid.isSolid(cx, cz) && !leaf(cx, cz), plaza = level.arena!
-  const lines: Item[] = [], strips: Item[] = []
+  const cores: Item[] = [], walls: Item[][] = FACADES.map(() => []), road: Item[] = [], walk: Item[] = [], slab: Item[] = [], lines: Item[] = [], strips: Item[] = []
   const doorAt = (x: number, z: number) => level.doors!.some((d) => Math.hypot(d.x - x, d.z - z) < 1.6)
-  const square = (cx: number, cz: number) => cx >= plaza.x && cx < plaza.x + plaza.w && cz >= plaza.z && cz < plaza.z + plaza.h
-  const edge = (cx: number, cz: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([i, j]) => solid(cx + i, cz + j))
   for (let cz = 0; cz < grid.h; cz++) for (let cx = 0; cx < grid.w; cx++) {
-    if (solid(cx, cz)) continue
     const x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL
-    if (square(cx, cz)) {
-      // Светящиеся линии на площади — квадрат вокруг центра.
-      const dx = Math.abs(cx + 0.5 - plaza.x - plaza.w / 2), dz = Math.abs(cz + 0.5 - plaza.z - plaza.h / 2)
-      if (dx === 9.5 && dz < 9) strips.push(item(x, z, 0, new THREE.Color(0x20e0ff)))
-      if (dz === 9.5 && dx < 9) strips.push(item(x, z, Math.PI / 2, new THREE.Color(0xff2f8e)))
+    if (!solid(cx, cz)) {
+      const shade = 0.72 + rand() * 0.3
+      if (cx >= plaza.x && cx < plaza.x + plaza.w && cz >= plaza.z && cz < plaza.z + plaza.h) {
+        slab.push(item(x, z, 0, new THREE.Color(0x6a7184).multiplyScalar(shade)))
+        // Светящиеся линии на площади — квадрат вокруг центра.
+        const dx = Math.abs(cx + 0.5 - plaza.x - plaza.w / 2), dz = Math.abs(cz + 0.5 - plaza.z - plaza.h / 2)
+        if (dx === 9.5 && dz < 9) strips.push(item(x, z, 0, new THREE.Color(0x20e0ff)))
+        if (dz === 9.5 && dx < 9) strips.push(item(x, z, Math.PI / 2, new THREE.Color(0xff2f8e)))
+        continue
+      }
+      let edge = false
+      for (const [i, j] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) edge ||= solid(cx + i, cz + j)
+      if (edge) walk.push(item(x, z, Math.floor(rand() * 4) * 1.5708, new THREE.Color(0x767d8e).multiplyScalar(shade)))
+      else road.push(item(x, z, 0, new THREE.Color(0x3c4252).multiplyScalar(shade)))
+      const r = level.rooms.find((o) => cx >= o.x && cx < o.x + o.w && cz >= o.z && cz < o.z + o.h)
+      if (r && !edge) {
+        const wide = r.w > r.h, along = wide ? cx : cz, mid = wide ? cz - r.z : cx - r.x, half = Math.floor((wide ? r.h : r.w) / 2)
+        if (mid === half && along % 3 !== 2) lines.push(item(x - (wide ? 0 : CELL / 2), z - (wide ? CELL / 2 : 0), wide ? Math.PI / 2 : 0))
+      }
       continue
     }
-    const r = level.rooms.find((o) => cx >= o.x && cx < o.x + o.w && cz >= o.z && cz < o.z + o.h)
-    if (!r || edge(cx, cz)) continue
-    const wide = r.w > r.h, along = wide ? cx : cz, mid = wide ? cz - r.z : cx - r.x, half = Math.floor((wide ? r.h : r.w) / 2)
-    if (mid === half && along % 3 !== 2) lines.push(item(x - (wide ? 0 : CELL / 2), z - (wide ? CELL / 2 : 0), wide ? Math.PI / 2 : 0))
+    let near = false
+    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) near ||= !solid(cx + i, cz + j)
+    if (!near) continue
+    const shade = new THREE.Color().setScalar(0.75 + rand() * 0.4)
+    cores.push(item(x, z, 0, shade))
+    for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
+      if (solid(cx + dx, cz + dz)) continue
+      const wx = x + dx, wz = z + dz
+      if (doorAt(wx, wz)) continue
+      walls[[0, 0, 0, 1, 1, 2, 3, 3, 4][Math.floor(rand() * 9)]].push(item(wx, wz, Math.atan2(dx, dz), shade))
+    }
   }
-  const free = (cx: number, cz: number) => !solid(cx, cz)
-  buildFloor(group, grid, { mode: 'floor', tex: PLAZA }, undefined, (cx, cz) => free(cx, cz) && square(cx, cz))
-  buildFloor(group, grid, { mode: 'floor', tex: WALK }, undefined, (cx, cz) => free(cx, cz) && !square(cx, cz) && edge(cx, cz))
-  buildFloor(group, grid, { mode: 'floor', tex: ROAD }, undefined, (cx, cz) => free(cx, cz) && !square(cx, cz) && !edge(cx, cz))
-  buildShell(group, grid, { height: HEIGHT, wall: FACADES, top: ROOF, solid, tile: (cx, cz, dx, dz) => doorAt((cx + 0.5) * CELL + dx, (cz + 0.5) * CELL + dz) ? 0 : [0, 0, 1, 1, 2, 3, 3, 4, 5, 6][Math.floor(cellHash(cx + dx * 3, cz + dz * 5, 7) * 10)] })
-  footShade(group, solid, grid, 0.6)
-  instances(drawn([b(0xffffff, [0, 0.012, 0], [0.18, 0.02, 1.3], 0.2)]), lines, 'world')
-  instances(drawn([b(0xffffff, [0, 0.01, 0], [0.14, 0.03, 2], 1.5)]), strips, 'world')
+  instances(drawn([b(0x2c313e, [0, HEIGHT / 2, 0], [2, HEIGHT, 2])]), cores, 'wall')
+  FACADES.forEach((p, i) => instances(drawn(p), walls[i], 'wall'))
+  instances(drawn([b(0xffffff, [0, -0.1, 0], [2, 0.2, 2])]), road, 'world')
+  instances(drawn([b(0xffffff, [-0.5, -0.07, 0], [0.96, 0.2, 1.95]), b(0xffffff, [0.5, -0.07, -0.5], [0.96, 0.2, 0.95]), b(0xffffff, [0.5, -0.07, 0.5], [0.96, 0.2, 0.95])]), walk, 'world')
+  instances(drawn([b(0xffffff, [0, -0.1, 0], [1.94, 0.2, 1.94])]), slab, 'world')
+  instances(drawn([b(0xffffff, [0, 0.012, 0], [0.16, 0.02, 1.3], 0.25)]), lines, 'world')
+  instances(drawn([b(0xffffff, [0, 0.01, 0], [0.12, 0.03, 2], 1.5)]), strips, 'world')
+
+  const under = new THREE.Mesh(new THREE.PlaneGeometry(grid.worldW, grid.worldH).rotateX(-Math.PI / 2), withVision(new THREE.MeshLambertMaterial({ color: 0x14161e }), 'world'))
+  under.position.set(grid.worldW / 2, -0.06, grid.worldH / 2)
+  group.add(under)
 
   // Вывески и их размытые отражения в мокром асфальте.
   const signs: Item[][] = SIGNS.map(() => []), glare: Item[] = [], flicker: { mesh: THREE.Object3D; lamp: Lamp }[] = []
@@ -172,20 +162,20 @@ export function buildCityView(level: Level): THREE.Group {
       group.add(mesh)
       flicker.push({ mesh, lamp: l })
     } else signs[kind].push(at)
-    glare.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(l.x + s * 2.6, 0.03, l.z + c * 2.6), q.setFromAxisAngle(up, l.rot), new THREE.Vector3(1.5 + rand(), 1, 3)), c: new THREE.Color(l.color).multiplyScalar(0.62) })
+    glare.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(l.x + s * 2.6, 0.03, l.z + c * 2.6), q.setFromAxisAngle(up, l.rot), new THREE.Vector3(1.5 + rand(), 1, 3)), c: new THREE.Color(l.color).multiplyScalar(0.42) })
   }
   SIGNS.forEach((p, i) => instances(drawn(p), signs[i], 'wall'))
   group.userData.flicker = flicker
-  // Рваные полосы, рассыпанные через пиксель: так отражается свет в мокрой мостовой.
+  // Рваные вертикальные полосы: так отражается свет в мокрой мостовой.
   const streak = (() => {
     const pos: number[] = [], col: number[] = [], idx: number[] = [], w = 14, h = 6
     for (let j = 0; j <= h; j++) for (let i = 0; i <= w; i++) {
       const x = (i / w) * 2 - 1, z = (j / h) * 2 - 1, k = Math.max(0, 1 - x * x) * Math.max(0, 1 - z * z) * (0.35 + 0.65 * Math.abs(Math.sin(i * 2.3)))
-      pos.push(x, 0, z); col.push(1, 1, 1, k * 0.62)
+      pos.push(x, 0, z); col.push(k, k, k)
       if (i < w && j < h) { const a = j * (w + 1) + i; idx.push(a, a + w + 1, a + 1, a + 1, a + w + 1, a + w + 2) }
     }
     const g = new THREE.BufferGeometry()
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx)
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setIndex(idx)
     return g
   })()
   const shine = new THREE.InstancedMesh(streak, withVision(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }), 'actor'), glare.length)
@@ -211,6 +201,7 @@ export function buildCityView(level: Level): THREE.Group {
     }
     const m = new THREE.Mesh(g, mat)
     m.applyMatrix4(o.m)
+    m.castShadow = m.receiveShadow = true
     group.add(m)
   }
 
@@ -223,6 +214,7 @@ export function buildCityView(level: Level): THREE.Group {
       const m = new THREE.Mesh(geo, solidMat.wall)
       m.position.set(d.x + c * side * DOOR_W / 2 + s * 0.16, 0, d.z - s * side * DOOR_W / 2 + c * 0.16)
       m.rotation.y = d.rot
+      m.receiveShadow = true
       group.add(m); moving.push(m)
       return m
     }
@@ -235,7 +227,8 @@ export function buildCityView(level: Level): THREE.Group {
     const make = (side: number) => {
       const m = new THREE.Mesh(panel, solidMat.wall)
       m.position.set((g.x + g.w / 2) * CELL, 0, (g.z + g.h / 2) * CELL + (side * len) / 2)
-        group.add(m); moving.push(m)
+      m.castShadow = m.receiveShadow = true
+      group.add(m); moving.push(m)
       return m
     }
     parts.gates.push({ a: make(-1), b: make(1) })
@@ -245,6 +238,7 @@ export function buildCityView(level: Level): THREE.Group {
   for (const t of holes) {
     const mesh = new THREE.Mesh(COVER, mat)
     mesh.position.set(t.x, 0, t.z)
+    mesh.receiveShadow = true
     group.add(mesh); moving.push(mesh)
     parts.covers.push({ mesh, x: t.x, z: t.z, k: 0 })
   }

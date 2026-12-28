@@ -4,7 +4,7 @@ export const MAX_LEVEL = 5
 
 /** Заклинания первого уровня. cost — расход маны; у струи он посекундный. */
 export const SPELLS = {
-  fireball: { cost: 4, cooldown: 0.28, speed: 39, radius: 0.32, life: 2, damage: 24, splash: 12, splashRadius: 1.25, knock: 8 },
+  fireball: { cost: 4, cooldown: 0.336, speed: 39, radius: 0.32, life: 2, damage: 24, splash: 12, splashRadius: 1.25, knock: 8 },
   flame: { cost: 39, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
   /** Метеор ранит всех в круге radius одинаково: damage, хоть по обычному врагу, хоть по боссу. */
   meteor: { cost: 60, damage: 220, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
@@ -15,7 +15,7 @@ export const SPELLS = {
   /** Перенос к курсору, но не дальше range и не сквозь стены. wave — урон волны в точке прибытия: появляется со второго уровня. */
   teleport: { cost: 20, cooldown: 0.6, range: 30, wave: 0, waveRadius: 2.5 },
   /** Огненная гидра стоит на месте life секунд и раз в every секунд бросает фаербол в ближайшего врага не дальше range. reach — как далеко её можно призвать. */
-  hydra: { cost: 60, cooldown: 1, damage: 30, splash: 15, splashRadius: 2.5, every: 1, life: 40, range: 20, reach: 26 },
+  hydra: { cost: 60, cooldown: 1, damage: 30, splash: 15, splashRadius: 2.5, every: 0.5, life: 40, range: 20, reach: 26 },
   /** Шаровая молния летит по прямой и бьёт всех ближе radius: каждому dps урона в секунду. power — весь её запас урона: чем меньше осталось, тем меньше шар и радиус. */
   globe: { cost: 120, cooldown: 2.66, power: 2520, dps: 403, radius: 5, speed: 5.7, life: 8, tick: 0.1 },
 }
@@ -30,7 +30,7 @@ const GROWTH: { [K in SpellId]: { cost: number | number[] } & Partial<Record<key
   lightning: { cost: 4, damage: 33, targets: 3 },
   shield: { cost: 5, capacity: [40, 70, 115, 150] },
   teleport: { cost: 3, wave: 25, waveRadius: 0.6, cooldown: -0.08 },
-  hydra: { cost: [12, 13, 12, 13], damage: 10, splash: 5, every: -0.125 },
+  hydra: { cost: [12, 13, 12, 13], damage: 10, splash: 5, every: -0.0625 },
   /** Каждый следующий уровень даёт больше предыдущего. */
   globe: { cost: 16, power: [840, 1120, 1400, 1680], dps: [67, 90, 112, 134], radius: [0.3, 0.4, 0.5, 0.6] },
 }

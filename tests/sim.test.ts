@@ -1263,7 +1263,7 @@ test('особые подарки дают только за полную зач
   assert.ok(Math.abs(pace(boots.carry) / pace(NEW_HERO) - 1.2) < 0.001, `${pace(boots.carry)} и ${pace(NEW_HERO)}`)
 })
 
-test('огненная гидра: стоит 40 секунд, стреляет раз в секунду по ближайшему, растёт с уровнем', () => {
+test('огненная гидра: стоит 40 секунд, стреляет дважды в секунду по ближайшему, растёт с уровнем', () => {
   const setup = (level: number, foes = 1) => {
     const w = arena(1, { ...SKILLED, levels: { ...SKILLED.levels, hydra: level } }), list = w.enemies.filter((e) => e.kind === 'skeleton').slice(0, foes)
     w.enemies = list
@@ -1290,9 +1290,9 @@ test('огненная гидра: стоит 40 секунд, стреляет 
   shots(w, 0.05, call)
   assert.equal(w.hydras.length, 1)
   assert.ok(Math.hypot(w.hydras[0].x - 17, w.hydras[0].z - 63) < 0.05 && w.player.mana < 100 - w.spells.hydra.cost + 1)
-  assert.equal(shots(w, 39.8), 40)
+  assert.equal(shots(w, 39.8), 79)
   const lost = 1e6 - w.enemies[0].hp
-  assert.ok(Math.abs(lost - 40 * 30) < 1, `урон ${lost}`)
+  assert.ok(Math.abs(lost - 79 * 30) < 1, `урон ${lost}`)
   shots(w, 0.3)
   assert.equal(w.hydras.length, 0)
   // Бьёт ближайшего; дальнему достаётся не больше, чем брызги.
@@ -1301,9 +1301,9 @@ test('огненная гидра: стоит 40 секунд, стреляет 
   assert.ok(two.enemies[1].hp < two.enemies[0].hp, 'ближний получает больше')
   // Чем выше уровень, тем дороже, больнее и чаще.
   const top = setup(5)
-  assert.deepEqual([top.spells.hydra.cost, top.spells.hydra.damage, top.spells.hydra.every], [110, 70, 0.5])
+  assert.deepEqual([top.spells.hydra.cost, top.spells.hydra.damage, top.spells.hydra.every], [110, 70, 0.25])
   top.player.orbs.mana = 10; top.player.mana = top.maxMana
-  assert.equal(shots(top, 39.9, call), 79)
+  assert.equal(shots(top, 39.9, call), 158)
   // Не больше трёх: четвёртая сменяет самую старую.
   const many = setup(1)
   for (let i = 0; i < 4; i++) { many.player.mana = 100; shots(many, 1.1, call) }

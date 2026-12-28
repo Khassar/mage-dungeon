@@ -1,4 +1,3 @@
-import { icon, iconUrl, smoothUrl } from './icons.ts'
 import { Minimap } from './minimap.ts'
 import { LEVELS as PLACES, type Reward } from './sim/level.ts'
 import { MAX_LEVEL, SPELLS, SPELL_IDS, spellAt, type Learned, type SpellId, type Spells } from './sim/spells.ts'
@@ -6,22 +5,28 @@ import { DIFFICULTY, TUNING, type Difficulty, type OrbKind, type World } from '.
 
 const $ = (id: string) => document.getElementById(id)!
 
-const LEVELS: Difficulty[] = ['easy', 'normal', 'hard']
+const ICONS: Record<Reward['id'], string> = {
+  demon_heart: `<svg viewBox="0 0 64 64" stroke="#2a0508" stroke-width="2"><path d="M12 14 5 4l13 5M52 14l7-10-13 5" fill="#3a2226"/><path d="M32 58Q6 38 8 22q3-12 14-11 7 1 10 8 3-7 10-8 11-1 14 11 2 16-24 36Z" fill="#c0141e"/><path d="M32 19v12l-7 7 6 4-3 9M32 31l9 6" fill="none" stroke="#ff9a3a" stroke-width="3" stroke-linecap="round"/><path d="M15 22q2-6 7-6" fill="none" stroke="#ff8a8a" stroke-width="3" stroke-linecap="round"/></svg>`,
+  mage_mantle: `<svg viewBox="0 0 64 64" stroke="#0a1238" stroke-width="2"><path d="M20 10q12 8 24 0l14 46q-26 9-52 0Z" fill="#2b49d8"/><path d="M20 10 14 3l12 3q6 4 12 0l12-3-6 7q-12 9-24 0Z" fill="#f2c14a"/><path d="M6 56q26 9 52 0l-1-5q-25 8-50 0Z" fill="#f2c14a"/><path d="m32 22 3 8 8 .5-6 5 2 8-7-4.500-7 4.500 2-8-6-5 8-.5Z" fill="#8fd4ff" stroke="none"/></svg>`,
+  swift_boots: `<svg viewBox="0 0 64 64" stroke="#2a1408" stroke-width="2"><path d="M26 6h18v30q12 3 14 12v8H24Z" fill="#8a4a20"/><path d="M24 56h34v4H24ZM25 6h20v7H25Z" fill="#f2c14a"/><path d="M28 34Q8 34 3 14q9 7 16 6-6-4-8-10 9 6 17 8Z" fill="#fff0b8"/></svg>`,
+}
+
+const LEVELS: [Difficulty, string][] = [['easy', '🍼'], ['normal', '💻'], ['hard', '🤝']]
 
 /** Сколько миллисекунд окно выбора не принимает нажатий. */
 const LOCK = 350
 const num = (x: number) => String(Math.round(x * 100) / 100).replace('.', ',')
 type Rows<K extends SpellId> = [string, (s: Spells[K]) => string][]
-/** Заклинания на экране: место в панели, имя и строки, по которым видно, что даст улучшение. */
-const SPELL: { [K in SpellId]: { slot: string; name: string; rows: Rows<K> } } = {
-  fireball: { slot: 'skill-fire', name: 'Фаербол', rows: [['Урон', (s) => num(s.damage)], ['Урон рядом', (s) => num(s.splash)], ['Радиус', (s) => num(s.splashRadius)]] },
-  flame: { slot: 'skill-flame', name: 'Огненное дыхание', rows: [['Урон в сек.', (s) => num(s.dps)], ['Длина', (s) => num(s.range)]] },
-  meteor: { slot: 'skill-meteor', name: 'Метеор', rows: [['Урон', (s) => num(s.damage)], ['Радиус', (s) => num(s.radius)], ['Перезарядка', (s) => `${num(s.cooldown)} с`]] },
-  lightning: { slot: 'skill-lightning', name: 'Молния', rows: [['Урон', (s) => num(s.damage)], ['Целей', (s) => num(s.targets)]] },
-  shield: { slot: 'skill-shield', name: 'Силовое поле', rows: [['Прочность', (s) => num(s.capacity)]] },
-  teleport: { slot: 'skill-teleport', name: 'Телепорт', rows: [['Урон волны', (s) => (s.wave ? num(s.wave) : 'нет')], ['Радиус', (s) => (s.wave ? num(s.waveRadius) : 'нет')]] },
-  hydra: { slot: 'skill-hydra', name: 'Огненная гидра', rows: [['Урон', (s) => num(s.damage)], ['Урон рядом', (s) => num(s.splash)], ['Раз в', (s) => `${num(s.every)} с`]] },
-  globe: { slot: 'skill-globe', name: 'Шаровая молния', rows: [['Запас урона', (s) => num(s.power)], ['Урон в сек.', (s) => num(s.dps)], ['Радиус', (s) => num(s.radius)]] },
+/** Заклинания на экране: значок в панели, имя и строки, по которым видно, что даст улучшение. */
+const SPELL: { [K in SpellId]: { slot: string; icon: string; name: string; rows: Rows<K> } } = {
+  fireball: { slot: 'skill-fire', icon: '🔥', name: 'Фаербол', rows: [['Урон', (s) => num(s.damage)], ['Урон рядом', (s) => num(s.splash)], ['Радиус', (s) => num(s.splashRadius)]] },
+  flame: { slot: 'skill-flame', icon: '🐉', name: 'Огненное дыхание', rows: [['Урон в сек.', (s) => num(s.dps)], ['Длина', (s) => num(s.range)]] },
+  meteor: { slot: 'skill-meteor', icon: '☄️', name: 'Метеор', rows: [['Урон', (s) => num(s.damage)], ['Радиус', (s) => num(s.radius)], ['Перезарядка', (s) => `${num(s.cooldown)} с`]] },
+  lightning: { slot: 'skill-lightning', icon: '⚡', name: 'Молния', rows: [['Урон', (s) => num(s.damage)], ['Целей', (s) => num(s.targets)]] },
+  shield: { slot: 'skill-shield', icon: '🛡️', name: 'Силовое поле', rows: [['Прочность', (s) => num(s.capacity)]] },
+  teleport: { slot: 'skill-teleport', icon: '🌀', name: 'Телепорт', rows: [['Урон волны', (s) => (s.wave ? num(s.wave) : 'нет')], ['Радиус', (s) => (s.wave ? num(s.waveRadius) : 'нет')]] },
+  hydra: { slot: 'skill-hydra', icon: '🐲', name: 'Огненная гидра', rows: [['Урон', (s) => num(s.damage)], ['Урон рядом', (s) => num(s.splash)], ['Раз в', (s) => `${num(s.every)} с`]] },
+  globe: { slot: 'skill-globe', icon: '🔮', name: 'Шаровая молния', rows: [['Запас урона', (s) => num(s.power)], ['Урон в сек.', (s) => num(s.dps)], ['Радиус', (s) => num(s.radius)]] },
 }
 /** Знакомство с найденным навыком: клавиша, что делает и против кого хорош. */
 const LESSON: Record<Learned, { key: string; code: string; text: string; against: string }> = {
@@ -71,10 +76,7 @@ export class Hud {
   private labels = new Map<string, HTMLElement>()
 
   constructor() {
-    for (const id of SPELL_IDS) { const slot = $(SPELL[id].slot); slot.insertAdjacentHTML('beforeend', '<div class="level"></div>'); slot.querySelector('span')!.innerHTML = icon(id) }
-    const root = document.documentElement.style
-    root.setProperty('--lock', `url(${smoothUrl('lock')})`)
-    root.setProperty('--aim', `url(${iconUrl('aim', 2)}) 16 16, crosshair`)
+    for (const id of SPELL_IDS) $(SPELL[id].slot).insertAdjacentHTML('beforeend', '<div class="level"></div>')
     $('later').onclick = () => this.pick(null)
     $('lesson-ok').onclick = () => this.endLesson()
   }
@@ -88,9 +90,9 @@ export class Hud {
   /** Начало игры: выбор сложности. Пока он открыт, игра стоит. */
   askDifficulty(done: (d: Difficulty) => void) {
     const percent = (k: number) => (k === 1 ? 'обычные' : `${k > 1 ? '+' : '−'}${Math.round(Math.abs(k - 1) * 100)}%`)
-    $('difficulties').replaceChildren(...LEVELS.map((id, i) => {
+    $('difficulties').replaceChildren(...LEVELS.map(([id, icon], i) => {
       const b = document.createElement('button'), D = DIFFICULTY[id]
-      b.innerHTML = `<span class="key">${i + 1}</span><span class="icon">${icon(id)}</span><span class="name">${D.name}</span><span class="row">Здоровье врагов<b>${percent(D.hp)}</b></span><span class="row">Урон врагов<b>${percent(D.damage)}</b></span>`
+      b.innerHTML = `<span class="key">${i + 1}</span><span class="icon">${icon}</span><span class="name">${D.name}</span><span class="row">Здоровье врагов<b>${percent(D.hp)}</b></span><span class="row">Урон врагов<b>${percent(D.damage)}</b></span>`
       b.onclick = () => this.pickDifficulty(i)
       return b
     }))
@@ -104,13 +106,13 @@ export class Hud {
     if (!done || !LEVELS[i] || performance.now() - this.openedAt < LOCK) return
     this.onDifficulty = null
     $('menu').hidden = true
-    done(LEVELS[i])
+    done(LEVELS[i][0])
   }
 
   /** Новый навык: что он делает и против кого хорош. */
   teach(spell: SpellId, done: () => void) {
     const L = LESSON[spell as keyof typeof LESSON]
-    $('lesson-icon').innerHTML = icon(spell)
+    $('lesson-icon').textContent = SPELL[spell].icon
     $('lesson-name').textContent = SPELL[spell].name
     $('lesson-key').textContent = L.key
     $('lesson-text').textContent = L.text
@@ -147,7 +149,7 @@ export class Hud {
     $('choices').replaceChildren(...SPELL_IDS.map((id, i) => {
       const b = document.createElement('button'), level = levels[id], top = level >= MAX_LEVEL
       b.disabled = top || !level
-      b.innerHTML = `<span class="key">${i + 1}</span><span class="icon">${icon(id)}</span><span>${SPELL[id].name}</span><span class="rank">${!level ? 'Ещё не открыто' : top ? `Уровень ${level} — высший` : `Уровень ${level} → ${level + 1}`}</span>${changes(id, level)}`
+      b.innerHTML = `<span class="key">${i + 1}</span><span class="icon">${SPELL[id].icon}</span><span>${SPELL[id].name}</span><span class="rank">${!level ? 'Ещё не открыто' : top ? `Уровень ${level} — высший` : `Уровень ${level} → ${level + 1}`}</span>${changes(id, level)}`
       b.onclick = () => this.pick(id)
       return b
     }))
@@ -214,7 +216,7 @@ export class Hud {
         $('notes').append(el)
       }
       const at = toScreen(k.x, 3.1, k.z)
-      el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)`
+      el.style.transform = `translate(${at.x.toFixed(1)}px, ${at.y.toFixed(1)}px)`
       el.hidden = !level.grid.lineOfSight(p.x, p.z, k.x, k.z)
     }
   }
@@ -224,12 +226,12 @@ export class Hud {
     $('card-title').textContent = last ? `${cleared}. Вы победили!` : cleared
     $('card-gift').hidden = !item && !teaches
     if (item) {
-      $('card-icon').innerHTML = icon(item.id)
+      $('card-icon').innerHTML = ICONS[item.id]
       $('card-name').textContent = item.name
       $('card-text').textContent = item.text
       $('card-bonus').textContent = fresh ? trait(item) : 'Эта вещь у вас уже есть'
     } else if (teaches) {
-      $('card-icon').innerHTML = icon(teaches)
+      $('card-icon').textContent = SPELL[teaches].icon
       $('card-name').textContent = SPELL[teaches].name
       $('card-text').textContent = 'Клавиша R'
       $('card-bonus').textContent = fresh ? 'Новое заклинание' : 'Это заклинание у вас уже есть'
@@ -246,7 +248,7 @@ export class Hud {
   slainBefore = 0
 
   update(world: World, hurt: number, yaw: number, toScreen: (x: number, y: number, z: number) => { x: number; y: number }) {
-    for (const n of this.notes) { const at = toScreen(n.x, 2.4, n.z); n.el.style.transform = `translate(${Math.round(at.x)}px, ${Math.round(at.y - n.row * 26)}px)` }
+    for (const n of this.notes) { const at = toScreen(n.x, 2.4, n.z); n.el.style.transform = `translate(${at.x.toFixed(1)}px, ${(at.y - n.row * 26).toFixed(1)}px)` }
     this.labelSkills(world, toScreen)
     this.map.draw(world, yaw)
     const p = world.player, S = world.spells
@@ -307,7 +309,7 @@ export class Hud {
     const items = p.items.map((i) => i.id).join()
     if (items !== this.shownItems) {
       this.shownItems = items
-      $('items').innerHTML = p.items.map((i) => `<span title="${i.name}: ${trait(i)}">${icon(i.id)}</span>`).join('')
+      $('items').innerHTML = p.items.map((i) => `<span title="${i.name}: ${trait(i)}">${ICONS[i.id]}</span>`).join('')
     }
     $('hurt').style.opacity = String(Math.min(1, hurt))
   }

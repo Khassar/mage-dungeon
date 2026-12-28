@@ -2,7 +2,6 @@ import * as THREE from 'three'
 import type { Reward } from '../sim/level.ts'
 import type { FOUND, Learned } from '../sim/spells.ts'
 import { withVision } from './materials.ts'
-import { EMIT, gridUniforms, lean, snap } from './pixel.ts'
 import { sculpt, tinted, type Part } from './shapes.ts'
 
 export const MANA_LIGHT = new THREE.Color(0.25, 0.55, 1)
@@ -25,6 +24,7 @@ const CRYSTAL = (() => {
 export function makeCrystal() {
   const mat = withVision(new THREE.MeshLambertMaterial({ vertexColors: true, emissive: 0x1450ff }), 'world')
   const mesh = new THREE.Mesh(CRYSTAL, mat)
+  mesh.castShadow = true
   return { mesh, glow: (k: number) => { mat.emissiveIntensity = 0.08 + k * 0.75; mat.color.setScalar(0.35 + k * 0.65) } }
 }
 
@@ -55,6 +55,7 @@ const HEART = new THREE.OctahedronGeometry(0.3)
 /** Обелиск силы; glow(k, time): k от 0 (потрачен) до 1. Над действующим парит камень. */
 export function makeObelisk() {
   const mesh = new THREE.Mesh(PILLAR, withVision(tinted(), 'world'))
+  mesh.castShadow = true
   const lit = withVision(new THREE.MeshBasicMaterial(), 'actor')
   const heart = new THREE.Mesh(HEART, lit)
   mesh.add(new THREE.Mesh(RUNES, lit), heart)
@@ -136,8 +137,8 @@ export class ForceField {
     for (let i = 0; i < n; i++) bary[i * 3 + (i % 3)] = 1
     geo.setAttribute('bary', new THREE.BufferAttribute(bary, 3))
     this.mesh = new THREE.Mesh(geo, new THREE.ShaderMaterial({
-      transparent: true, depthWrite: false, blending: THREE.NoBlending,
-      uniforms: { ...gridUniforms, uHits: { value: this.hits }, uTime: { value: 0 }, uPower: { value: 1 }, uBorn: { value: 1 }, uGone: { value: 1 }, uFlash: { value: 0 }, uThin: { value: 1 / Math.sqrt(size) } },
+      transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+      uniforms: { uHits: { value: this.hits }, uTime: { value: 0 }, uPower: { value: 1 }, uBorn: { value: 1 }, uGone: { value: 1 }, uFlash: { value: 0 } },
       vertexShader: /* glsl */ `
         attribute vec3 bary; varying vec3 vDir, vBary, vN, vV;
         void main() {
@@ -147,14 +148,14 @@ export class ForceField {
           gl_Position = projectionMatrix * mv;
         }`,
       fragmentShader: /* glsl */ `
-        uniform vec4 uHits[${MAX_HITS}]; uniform float uTime, uPower, uBorn, uGone, uFlash, uThin; ${EMIT}
+        uniform vec4 uHits[${MAX_HITS}]; uniform float uTime, uPower, uBorn, uGone, uFlash;
         varying vec3 vDir, vBary, vN, vV;
         void main() {
           vec3 d = normalize(vDir);
           // Соты: граница проходит там, где две ближайшие вершины равноудалены.
           float hi = max(vBary.x, max(vBary.y, vBary.z)), lo = min(vBary.x, min(vBary.y, vBary.z)), mid = 1.0 - hi - lo;
-          float cell = step(hi - mid, 0.09);
-          float facing = abs(normalize(vN).z), rim = step(facing, 0.33 * uThin);
+          float cell = 1.0 - smoothstep(0.03, 0.16, hi - mid);
+          float rim = pow(1.0 - abs(dot(normalize(vN), normalize(vV))), 2.5);
           float wave = 0.0;
           for (int i = 0; i < ${MAX_HITS}; i++) {
             float age = uHits[i].w;
@@ -167,12 +168,11 @@ export class ForceField {
           // Появление: светящаяся кромка поднимается снизу вверх.
           float line = uBorn * 2.6 - 1.3, shown = smoothstep(line, line - 0.12, d.y);
           float sweep = uBorn < 1.0 ? exp(-pow((d.y - line) * 7.0, 2.0)) * 2.0 : 0.0;
-          // Обод светлый с той стороны, откуда свет, и редеет вместе с прочностью.
-          float side = dot(normalize(vN).xy, vec2(-0.6, 0.8)), idle = rim * (0.55 + 0.45 * uPower) * (side > 0.1 ? 1.0 : 0.62) + 0.5 * step(1.0 - 0.03 * uThin * uThin, dot(normalize(vN), vec3(-0.45, 0.6, 0.66))) + 0.07;
+          float idle = rim * (0.5 + 0.12 * sin(uTime * 2.0 + d.y * 6.0)) + cell * 0.035;
           float burst = uGone < 1.0 ? (1.0 - uGone) * (0.06 + cell * 1.1) : 0.0;
-          float glow = (idle + wave * (0.25 + cell * 1.6) + uFlash * (0.1 + cell * 0.35)) * shown * step(1.0, uGone) + sweep * (0.4 + cell) + burst;
-          float heat = wave + sweep + burst + rim * step(0.55, side);
-          emit(heat > 0.7 ? vec3(0.9, 0.98, 1.0) : heat > 0.3 ? vec3(0.5, 0.82, 1.0) : vec3(0.25, 0.52, 0.98), glow);
+          float glow = (idle * (0.45 + 0.55 * uPower) + wave * (0.35 + cell * 1.6) + uFlash * (0.12 + cell * 0.35)) * shown * step(1.0, uGone) + sweep * (0.4 + cell) + burst;
+          vec3 col = mix(vec3(0.12, 0.42, 1.5), vec3(0.75, 1.5, 2.8), clamp(wave + sweep + burst, 0.0, 1.0));
+          gl_FragColor = vec4(col * glow, 1.0);
         }`,
     }))
     this.mesh.visible = false
@@ -201,10 +201,8 @@ export class ForceField {
     for (const h of this.hits) h.w = Math.min(1, h.w + dt / HIT_TIME)
     this.mesh.visible = power > 0 || this.gone < 1
     const swell = 1 + (this.gone < 1 ? this.gone * 0.5 : this.flash * 0.05)
-    const [sx, sz] = snap(x, z)
-    this.mesh.position.set(sx, 1.2 * this.size, sz)
+    this.mesh.position.set(x, 1.2 * this.size, z)
     this.mesh.scale.set(1.3 * swell, (this.size > 1 ? 1.25 : 1.55) * swell, 1.3 * swell).multiplyScalar(this.size)
-    lean(this.mesh)
     const u = this.mesh.material.uniforms
     u.uTime.value = time; u.uPower.value = power; u.uBorn.value = this.born; u.uGone.value = this.gone; u.uFlash.value = this.flash
   }
@@ -215,22 +213,21 @@ export class PortalView {
   readonly group = new THREE.Group()
   private mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide,
-    blending: THREE.NoBlending, uniforms: { ...gridUniforms, t: { value: 0 } },
+    uniforms: { t: { value: 0 } },
     vertexShader: 'varying vec2 vP; void main() { vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: /* glsl */ `
-      uniform float t; varying vec2 vP; ${EMIT}
+      uniform float t; varying vec2 vP;
       void main() {
         float a = atan(vP.y, vP.x), r = length(vP);
         float edge = 0.86 + 0.035 * sin(a * 5.0 + t * 3.0) + 0.025 * sin(a * 9.0 - t * 4.3);
         if (r > 1.0) discard;
         float swirl = sin(a * 3.0 + r * 9.0 - t * 5.0) * 0.5 + 0.5;
         float fine = sin(a * 7.0 - r * 17.0 + t * 7.0) * 0.5 + 0.5;
-        // Вихрь из четырёх сплошных тонов и белый обод.
-        float k = (swirl * swirl * 0.8 + fine * 0.3) * smoothstep(0.0, 0.5, r) + (bayer(ivec2(gl_FragCoord.xy) + ivec2(uPix)) - 0.5) * 0.12;
-        vec3 col = k > 0.75 ? vec3(0.42, 0.78, 1.0) : k > 0.45 ? vec3(0.2, 0.42, 0.95) : k > 0.2 ? vec3(0.17, 0.2, 0.62) : vec3(0.1, 0.07, 0.3);
-        if (r > edge) discard;
-        if (r > edge - 0.07) col = vec3(0.92, 0.98, 1.0); else if (r > edge - 0.15) col = vec3(0.5, 0.85, 1.0);
-        emit(col, 1.0);
+        vec3 col = mix(vec3(0.01, 0.03, 0.2), vec3(0.1, 0.4, 1.7), swirl * swirl * 0.8 + fine * 0.25) * smoothstep(0.0, 0.5, r);
+        float rim = exp(-pow((r - edge) * 15.0, 2.0));
+        col += vec3(0.5, 1.3, 3.8) * rim;
+        float alpha = max(1.0 - smoothstep(edge - 0.03, edge + 0.03, r), rim);
+        gl_FragColor = vec4(col, alpha * 0.95);
       }`,
   })
   private door = new THREE.Mesh(new THREE.PlaneGeometry(2.7, 4.1).translate(0, 2.05, 0), this.mat)
@@ -268,6 +265,7 @@ export function makeDais(): THREE.Object3D {
       { geo: slab, color: 0x4f9dff, at: [s * 2.3, 0.165, c * 2.3], rot: [0, a + (i % 3) * 0.5, 0], scale: [0.42, 0.02, 0.09], glow: 1.4 })
   }
   const mesh = new THREE.Mesh(sculpt(parts), withVision(tinted(), 'world'))
+  mesh.receiveShadow = true
   return mesh
 }
 

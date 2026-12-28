@@ -107,13 +107,14 @@ const GIFTS = GIFT_COLORS.map(([paper, bow]) => sculpt([
   b(paper, [0, 0.5, 0], [1, 1, 1], 0.12), b(bow, [0, 0.5, 0], [0.24, 1.04, 1.04], 0.3), b(bow, [0, 0.5, 0], [1.04, 1.04, 0.24], 0.3),
   ...SIDES.map((s) => o(bow, [s * 0.24, 1.14, 0], [0.26, 0.13, 0.13], 0.3, [0, 0, s * 0.45])), o(EYE, [0, 1.12, 0], [0.11, 0.11, 0.11], 3),
 ]))
-const MARK = (opacity: number) => withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.03, 0.03), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }), 'actor')
+const MARK = (opacity: number) => withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(3, 0.5, 0.25), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }), 'actor')
 const RIM = MARK(0.85), FILL = MARK(0.2)
 const CIRCLE = new THREE.RingGeometry(0.95, 1, 48).rotateX(-Math.PI / 2), DISC = new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2)
 
 /** Подарок с миной внутри: летит, падает и дрожит, пока не взорвётся; круг на полу показывает, куда достанет взрыв. */
 export function makeGift(blast: number, id: number) {
   const mat = withVision(tinted(), 'actor'), body = new THREE.Mesh(GIFTS[id % GIFTS.length], mat), rim = new THREE.Mesh(CIRCLE, RIM), fill = new THREE.Mesh(DISC, FILL), group = new THREE.Group()
+  body.castShadow = true
   rim.position.y = 0.07; fill.position.y = 0.06
   rim.scale.setScalar(blast)
   group.add(body, rim, fill)

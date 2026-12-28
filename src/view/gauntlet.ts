@@ -112,6 +112,7 @@ export function buildGauntletView(level: Level, assets: Assets): THREE.Group {
     const make = (side: number) => {
       const m = new THREE.Mesh(geo, wall)
       m.position.set((g.x + g.w / 2) * CELL, 0, (g.z + g.h / 2) * CELL + (side * len) / 2)
+      m.castShadow = m.receiveShadow = true
       zones[i].add(m)
       return m
     }
@@ -122,6 +123,7 @@ export function buildGauntletView(level: Level, assets: Assets): THREE.Group {
     const m = new THREE.Mesh(FIR, solid)
     m.position.set(p.x, 0, p.z)
     m.rotation.y = p.rot
+    m.castShadow = m.receiveShadow = true
     m.updateMatrix(); m.matrixAutoUpdate = false
     zones[zoneAt(level, p.x, p.z)].add(m)
   }

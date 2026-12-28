@@ -1,53 +1,21 @@
 import * as THREE from 'three'
 import { CELL } from '../sim/grid.ts'
 import type { Level } from '../sim/level.ts'
-import { withVision, type Paint } from './materials.ts'
-import { Art, FLOOR_H, FLOOR_W, tones } from './paint.ts'
-import { buildFloor } from './stage.ts'
+import { withVision } from './materials.ts'
 import { sculpt, tinted, type Part } from './shapes.ts'
 
 const HEIGHT = 3.1
-
-const SOIL = tones(72, 0.06, 6, 0.28, 0.56, 50, 85), TURF = tones(128, 0.095, 7, 0.27, 0.72, 180, 108)
-/** Голая земля: комья и камешки. */
-const DIRT = (() => {
-  const art = new Art(FLOOR_W, FLOOR_H, 3)
-  art.each((x, y) => art.set(x, y, SOIL[2]))
-  for (let i = 0; i < 1500; i++) { const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H), w = 2 + Math.floor(art.rand() * 5); art.rect(x, y, w, 1, SOIL[art.rand() < 0.6 ? 1 : 3]) }
-  for (let i = 0; i < 150; i++) { const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H); art.stamp(x, y, i % 3 ? ['.aa.', 'abbc', '.cc.'] : ['.aaa.', 'abbbc', 'cbbcc', '.ccc.'], { a: SOIL[5], b: SOIL[4], c: SOIL[0] }) }
-  return art.tex()
-})()
-/** Трава: ровный тон, пучки в три-пять травинок и редкие цветы. В альфе — порог, поэтому край дернины зубчатый. */
-const GRASS = (() => {
-  const art = new Art(FLOOR_W, FLOOR_H, 8), edge = new Art(FLOOR_W, FLOOR_H, 9)
-  const height = new Float32Array(FLOOR_W * FLOOR_H).fill(0.35)
-  art.each((x, y) => art.set(x, y, TURF[3]))
-  for (let i = 0; i < 110; i++) { const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H), w = 8 + Math.floor(art.rand() * 18), h = 3 + Math.floor(w / 4); for (let j = 0; j < h; j++) { const q = Math.round((w / 2) * Math.sqrt(1 - ((j - h / 2) / (h / 2 + 0.5)) ** 2)); art.rect(x - q, y + j, q * 2, 1, TURF[i % 3 ? 2 : 4]) } }
-  const tufts = [['..a..', 'a.b.a', 'b.b.b', '.bcb.'], ['a...', 'b.a.', 'bab.', '.cb.'], ['.a.', 'b.a', '.cb'], ['a..a.', 'ba.b.', '.bab.', '.cbc.']]
-  for (let i = 0; i < 1500; i++) {
-    const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H), up = art.rand() < 0.3 ? 1 : 0
-    art.stamp(x, y, tufts[i % 4], { a: TURF[5 + up], b: TURF[4 + up], c: TURF[1] })
-    for (let j = -3; j < 7; j++) for (let k = -3; k < 9; k++) height[((y + j + FLOOR_H) % FLOOR_H) * FLOOR_W + ((x + k + FLOOR_W) % FLOOR_W)] = 0.75
-  }
-  for (let i = 0; i < 60; i++) { const c = [0xf4f0ff, 0xffd65a, 0xff8fb8][i % 3]; art.stamp(Math.floor(art.rand() * FLOOR_W), Math.floor(art.rand() * FLOOR_H), ['.p.', 'pyp', '.p.', '.s.'], { p: c, y: 0xf0a030, s: TURF[1] }) }
-  art.each((x, y) => art.alpha(x, y, height[y * FLOOR_W + x] + (edge.rand() - 0.5) * 0.1))
-  return art.tex()
-})()
-/** Листва: перекрывающиеся листья со светлой кромкой; цвет даёт сам куст. */
-const LEAFAGE = (() => {
-  const art = new Art(96, 72, 4), g = (k: number) => Math.round(k * 255) * 0x10101
-  art.each((x, y) => art.set(x, y, g(0.4)))
-  const leaves = [['..aa.', '.abbc', 'abbcc', '.bcc.', '..c..'], ['.aaa..', 'abbbc.', '.bbbcd', '..ccd.'], ['..a.', '.abc', '.abc', 'abbc', '.bcd', '..d.']]
-  for (let i = 0; i < 330; i++) art.stamp(Math.floor(art.rand() * 96), Math.floor(art.rand() * 72), leaves[i % 3], { a: g(1), b: g(0.82), c: g(0.64), d: g(0.34) })
-  return art.tex()
-})()
-const leafage: Paint = { mode: 'floor', tex: LEAFAGE }
 
 function rng(seed: number) {
   return () => {
     seed = (seed * 1664525 + 1013904223) >>> 0
     return seed / 4294967296
   }
+}
+
+/** Плавный шум 0…1 для пятен травы и земли. */
+function patches(x: number, z: number) {
+  return 0.5 + 0.25 * Math.sin(x * 0.31 + Math.sin(z * 0.23) * 1.7) + 0.25 * Math.sin(z * 0.37 + Math.sin(x * 0.19) * 2.1)
 }
 
 function makeRock(): THREE.BufferGeometry {
@@ -106,9 +74,11 @@ export function buildJungleView(level: Level): THREE.Group {
     q.setFromEuler(e.set((rand() - 0.5) * tilt, rand() * Math.PI * 2, (rand() - 0.5) * tilt))
     return { m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz)), c }
   }
-  const instances = (geo: THREE.BufferGeometry, list: Item[], mat: THREE.Material) => {
+  const instances = (geo: THREE.BufferGeometry, list: Item[], mat: THREE.Material, shadow = false) => {
     const mesh = new THREE.InstancedMesh(geo, mat, list.length)
     list.forEach((b, i) => { mesh.setMatrixAt(i, b.m); mesh.setColorAt(i, b.c) })
+    mesh.receiveShadow = true
+    mesh.castShadow = shadow
     mesh.frustumCulled = false
     group.add(mesh)
   }
@@ -117,7 +87,7 @@ export function buildJungleView(level: Level): THREE.Group {
     for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if ((i || j) && grid.isSolid(cx + i, cz + j) === solid) n++
     return n
   }
-  const leaf = (light: number) => new THREE.Color().setHSL(0.27 + rand() * 0.08, 0.5 + rand() * 0.2, (0.15 + rand() * 0.09) * light)
+  const leaf = (light: number) => new THREE.Color().setHSL(0.27 + rand() * 0.08, 0.5 + rand() * 0.2, (0.1 + rand() * 0.09) * light)
   const bark = () => new THREE.Color(0x6a4a2e).multiplyScalar(0.7 + rand() * 0.5)
 
   const leaves: Item[] = [], fronds: Item[] = [], trunks: Item[] = [], giants: Item[] = [], ferns: Item[] = [], grass: Item[] = [], flowers: Item[] = []
@@ -128,7 +98,7 @@ export function buildJungleView(level: Level): THREE.Group {
       if (!grid.isSolid(cx, cz)) {
         const edge = around(cx, cz, true)
         const spot = () => [x + (rand() - 0.5) * 1.8, z + (rand() - 0.5) * 1.8] as const
-        for (let i = 0; i < edge; i++) {
+        for (let i = 0; i < 3 + edge; i++) {
           const [gx, gz] = spot(), h = 0.16 + rand() * 0.22
           grass.push(item(gx, h / 2, gz, 0.05, h, 0.05, new THREE.Color().setHSL(0.22 + rand() * 0.08, 0.55, 0.24 + rand() * 0.14), 0.7))
         }
@@ -162,22 +132,37 @@ export function buildJungleView(level: Level): THREE.Group {
       if (rand() < 0.45) trunks.push(item(x + (rand() - 0.5) * 0.8, HEIGHT / 2, z + (rand() - 0.5) * 0.8, 0.26 + rand() * 0.16, HEIGHT, 0.26 + rand() * 0.16, bark(), 0.12))
     }
   }
-  const wall = () => withVision(new THREE.MeshLambertMaterial(), 'wall', { paint: leafage })
+  const wall = () => withVision(new THREE.MeshLambertMaterial({ flatShading: true }), 'wall')
   const plain = () => withVision(new THREE.MeshLambertMaterial({ flatShading: true }), 'world')
-  instances(new THREE.IcosahedronGeometry(1, 1), leaves, wall())
-  instances(new THREE.CylinderGeometry(0.8, 1, 1, 6), trunks, withVision(new THREE.MeshLambertMaterial(), 'wall'))
+  instances(new THREE.IcosahedronGeometry(1), leaves, wall())
+  instances(new THREE.CylinderGeometry(0.8, 1, 1, 6), trunks, wall())
   const root = new THREE.ConeGeometry(0.42, 1.5, 4)
   instances(sculpt([
     { geo: new THREE.CylinderGeometry(0.82, 1.05, HEIGHT, 9), color: 0xffffff, at: [0, HEIGHT / 2, 0] },
     ...[0, 1, 2, 3, 4].map((i): Part => ({ geo: root, color: 0xe6e6e6, at: [Math.sin(i * 1.257) * 0.95, 0.3, Math.cos(i * 1.257) * 0.95], rot: [Math.cos(i * 1.257) * -0.75, 0, Math.sin(i * 1.257) * 0.75] })),
-  ]), giants, withVision(tinted(), 'wall'))
+  ]), giants, withVision(tinted(), 'wall'), true)
   const leafy = () => { const m = tinted(); m.side = THREE.DoubleSide; return m }
   instances(makeFern(), ferns, withVision(leafy(), 'world'))
   instances(makeFern(), fronds, withVision(leafy(), 'wall'))
   instances(new THREE.ConeGeometry(1, 1, 3), grass, plain())
   instances(new THREE.OctahedronGeometry(1), flowers, plain())
 
-  buildFloor(group, grid, { mode: 'floor', tex: DIRT, alt: GRASS, mix: '(patches(vWPos.xz) * 0.8 + 0.18)' }, undefined, (cx, cz) => !grid.isSolid(cx, cz) || around(cx, cz, false) > 0)
+  // Земля: гранёная, с пятнами травы, мха и голой почвы.
+  const base = new THREE.PlaneGeometry(grid.worldW, grid.worldH, grid.w * 2, grid.h * 2).rotateX(-Math.PI / 2).translate(grid.worldW / 2, 0, grid.worldH / 2)
+  const p = base.attributes.position
+  for (let i = 0; i < p.count; i++) p.setXYZ(i, p.getX(i) + (rand() - 0.5) * 0.4, (rand() - 1) * 0.09, p.getZ(i) + (rand() - 0.5) * 0.4)
+  const ground = base.toNonIndexed(), gp = ground.attributes.position, colors = new Float32Array(gp.count * 3)
+  const soil = new THREE.Color(0x6b5230), turf = new THREE.Color(0x4f7a2b), c = new THREE.Color()
+  for (let i = 0; i < gp.count; i += 3) {
+    const k = THREE.MathUtils.smoothstep(patches(gp.getX(i), gp.getZ(i)) + (rand() - 0.5) * 0.18, 0.22, 0.48)
+    c.lerpColors(soil, turf, k).multiplyScalar(0.8 + rand() * 0.35)
+    for (let j = 0; j < 3; j++) colors.set([c.r, c.g, c.b], (i + j) * 3)
+  }
+  ground.setAttribute('color', new THREE.BufferAttribute(colors, 3))
+  ground.computeVertexNormals()
+  const floor = new THREE.Mesh(ground, withVision(tinted(), 'world'))
+  floor.receiveShadow = true
+  group.add(floor)
 
   // Лужи: илистый берег, тёмная вода, кувшинки и камыш.
   const swamp: Part[] = [], round = (r: number) => new THREE.CircleGeometry(r, 18).rotateX(-Math.PI / 2), pad = new THREE.CircleGeometry(1, 8, 0.4, 5.6).rotateX(-Math.PI / 2)
@@ -201,6 +186,7 @@ export function buildJungleView(level: Level): THREE.Group {
   }
   if (swamp.length) {
     const water = new THREE.Mesh(sculpt(swamp), withVision(tinted(), 'world'))
+    water.receiveShadow = true
     group.add(water)
   }
 
@@ -210,6 +196,7 @@ export function buildJungleView(level: Level): THREE.Group {
     const m = new THREE.Mesh(models[o.model], mat)
     m.position.set(o.x, 0, o.z)
     m.rotation.y = o.rot
+    m.castShadow = m.receiveShadow = true
     group.add(m)
   }
   group.traverse((o) => { o.updateMatrix(); o.matrixAutoUpdate = false })
