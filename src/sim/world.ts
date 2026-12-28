@@ -29,6 +29,8 @@ export const TUNING = {
   loot: { chestHp: 45, chestRadius: 0.8, appear: 0.7, magnet: 5, pickup: 0.95 },
   /** Что даёт одна сфера: доля к силе фаербола, единицы к запасу маны, доля к скорости её восстановления, единицы к здоровью. */
   orb: { fire: 0.01, mana: 3, regen: 0.02, life: 10 },
+  /** Как часто выпадает каждая сфера относительно других: фаербол — одна из пяти. */
+  orbOdds: { fire: 1, mana: 2, regen: 2 },
   /** Обелиск открывается, если calm секунд рядом (ближе danger) никто не нападает. */
   obelisk: { range: 3.4, spring: 4.2, calm: 0.5, danger: 20 },
   /** Когда врагов почти не осталось, последние сами идут к герою: искать их по всей карте скучно. */
@@ -213,7 +215,7 @@ export const TUNING = {
 
 /** Виды сфер: сила фаербола, запас маны, восстановление маны, запас здоровья. Последняя выпадает только из мини-боссов. */
 export type OrbKind = 'fire' | 'mana' | 'regen' | 'life'
-export const ORB_KINDS: OrbKind[] = ['fire', 'mana', 'regen']
+export const ORB_KINDS = ['fire', 'mana', 'regen'] as const satisfies OrbKind[]
 export type Orbs = Record<OrbKind, number>
 
 /** То, что герой уносит с собой на следующий уровень. */
@@ -1162,7 +1164,11 @@ export class World {
     this.collide(at, 0.5)
     this.orbs.push({ id: this.nextId++, kind, x: at.x, z: at.z, t: 0 })
   }
-  private anyOrb() { return ORB_KINDS[Math.floor(this.rand() * ORB_KINDS.length)] }
+  private anyOrb() {
+    const odds = TUNING.orbOdds
+    let at = this.rand() * ORB_KINDS.reduce((n, k) => n + odds[k], 0)
+    return ORB_KINDS.find((k) => (at -= odds[k]) < 0) ?? 'mana'
+  }
 
   private hurtChest(c: Chest, dmg: number) {
     c.hp -= dmg

@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { TUNING, type OrbKind, Shot } from '../sim/world.ts'
+import { Blasts, FACE } from './blast.ts'
 import { withVision } from './materials.ts'
+import { PPM, snap, snapY } from './pixel.ts'
 import type { LightSpec } from './vision.ts'
 
 interface Particle {
@@ -10,7 +12,8 @@ interface Particle {
 
 const MAX = 4200
 const MAX_STAINS = 500
-// Значения больше 1 светятся через bloom.
+/** Крупнее стольких пикселей частица — кружок, мельче — квадратик. */
+const ROUND = 4
 const HOT = new THREE.Color(5, 1.9, 0.3)
 const FIRE = new THREE.Color(3, 0.55, 0.04)
 const EMBER = new THREE.Color(0.5, 0.06, 0.01)
@@ -30,7 +33,7 @@ const ORBS: Record<OrbKind, { core: THREE.Color; shell: THREE.Color; light: THRE
 }
 const MANA = new THREE.Color(0.5, 1.6, 4.5)
 const DEEP = new THREE.Color(0.02, 0.06, 0.5)
-const BOLT = new THREE.Color(1.6, 2.6, 6)
+const BOLT = new THREE.Color(1.6, 2.6, 6), GLOW = new THREE.Color(0.06, 0.24, 1)
 const VENOM = new THREE.Color(0.5, 1.6, 0.1)
 const ICHOR = new THREE.Color(0.05, 0.2, 0.05)
 const SPARK = new THREE.Color(4, 2.6, 1.1)
@@ -55,18 +58,20 @@ export const BOLT_LIGHT = new THREE.Color(0.55, 0.72, 1)
 export const FIRE_LIGHT = new THREE.Color(1, 0.48, 0.16)
 export const orbLight = (kind: OrbKind) => ORBS[kind].light
 export const RUNE_LIGHT = new THREE.Color(0.62, 0.34, 1)
-const RING = new THREE.RingGeometry(0.86, 1, 56).rotateX(-Math.PI / 2)
+const RING = new THREE.RingGeometry(0.92, 1, 56).rotateX(-Math.PI / 2)
 const DISC = new THREE.CircleGeometry(1, 11).rotateX(-Math.PI / 2)
 
 const MAX_LINKS = 700
 const BOLT_TIME = 0.42
 interface Bolt { points: THREE.Vector3[]; t: number; next: number; links: { a: THREE.Vector3; b: THREE.Vector3; w: number; from: number }[] }
 
-/** Гранёные частицы: один пул и один вызов отрисовки. */
+/** Частицы — квадратики и кружки из целых пикселей, лицом к камере: две отрисовки на всех. */
 export class Effects {
   readonly group = new THREE.Group()
   private parts: Particle[] = []
-  private mesh: THREE.InstancedMesh
+  private dots: THREE.InstancedMesh
+  private discs: THREE.InstancedMesh
+  private blasts = new Blasts()
   private flashes: { x: number; z: number; t: number; power: number; color: THREE.Color }[] = []
   private rings: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; t: number; life: number; size: number }[] = []
   private scorches: { mesh: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>; t: number }[] = []
@@ -76,20 +81,35 @@ export class Effects {
   private stains: THREE.InstancedMesh
   private stainNext = 0
   private fresh: { i: number; x: number; z: number; size: number; turn: number; t: number }[] = []
-  private links: THREE.InstancedMesh
+  /** Молния: белая жила в пиксель и синяя кайма вокруг. */
+  private wires: [THREE.BufferGeometry, THREE.BufferGeometry]
   private m = new THREE.Matrix4()
   private q = new THREE.Quaternion()
-  private axis = new THREE.Vector3(0.5, 0.7, 0.5).normalize()
   private c = new THREE.Color()
 
   constructor() {
-    this.mesh = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), withVision(new THREE.MeshBasicMaterial(), 'actor'), MAX)
-    this.mesh.setColorAt(0, HOT)
-    this.mesh.count = 0
-    this.mesh.frustumCulled = false
-    this.links = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), withVision(new THREE.MeshBasicMaterial({ color: BOLT }), 'actor'), MAX_LINKS)
-    this.links.count = 0
-    this.links.frustumCulled = false
+    const paint = withVision(new THREE.MeshBasicMaterial(), 'actor'), pool = (geo: THREE.BufferGeometry) => {
+      const mesh = new THREE.InstancedMesh(geo, paint, MAX)
+      mesh.setColorAt(0, HOT)
+      mesh.count = 0
+      mesh.frustumCulled = false
+      return mesh
+    }
+    this.dots = pool(new THREE.PlaneGeometry(1 / PPM, 1 / PPM))
+    this.discs = pool(new THREE.CircleGeometry(0.5 / PPM, 14))
+    const wire = (color: THREE.Color, shifts: [number, number][]) => {
+      const geo = new THREE.BufferGeometry(), mat = withVision(new THREE.LineBasicMaterial({ color }), 'actor')
+      geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(MAX_LINKS * 6), 3).setUsage(THREE.DynamicDrawUsage))
+      geo.setDrawRange(0, 0)
+      for (const [x, y] of shifts) {
+        const line = new THREE.LineSegments(geo, mat)
+        line.position.set(x / PPM, y / PPM, color === GLOW ? -0.05 : 0).applyQuaternion(FACE)
+        line.frustumCulled = false
+        this.group.add(line)
+      }
+      return geo
+    }
+    this.wires = [wire(BOLT, [[0, 0]]), wire(GLOW, [[1, 0], [-1, 0], [0, 1], [0, -1]])]
     const blot = new THREE.CircleGeometry(1, 13).rotateX(-Math.PI / 2), bp = blot.attributes.position
     for (let i = 1; i < bp.count; i++) { const k = 0.6 + 0.45 * Math.abs(Math.sin(i * 2.7)); bp.setXYZ(i, bp.getX(i) * k, 0, bp.getZ(i) * k) }
     // Первая и последняя точки обода совпадают — иначе в пятне будет щель.
@@ -98,11 +118,11 @@ export class Effects {
     this.stains.setColorAt(0, BLOOD)
     this.stains.count = 0
     this.stains.frustumCulled = false
-    this.group.add(this.mesh, this.links, this.stains)
+    this.group.add(this.dots, this.discs, this.stains, this.blasts.group)
   }
 
   clear() {
-    this.parts = []; this.flashes = []; this.bolts = []
+    this.parts = []; this.flashes = []; this.bolts = []; this.blasts.clear()
     this.stains.count = 0; this.stainNext = 0; this.fresh = []
     for (const r of [...this.rings, ...this.scorches]) this.group.remove(r.mesh)
     this.rings = []; this.scorches = []
@@ -125,7 +145,8 @@ export class Effects {
 
   explode(x: number, y: number, z: number) {
     this.flashes.push({ x, z, t: 0, power: 0.5, color: FIRE_LIGHT })
-    for (let i = 0; i < 44; i++) {
+    this.blasts.add('small', x, y, z)
+    for (let i = 0; i < 26; i++) {
       const a = Math.random() * Math.PI * 2, up = Math.random(), v = 3 + Math.random() * 8
       this.emit({ x, y, z, vx: Math.cos(a) * v, vy: up * 5 - 0.5, vz: Math.sin(a) * v, max: 0.3 + Math.random() * 0.45, size: 0.14 + Math.random() * 0.34, drag: 5, gravity: 3, from: i % 3 ? FIRE : HOT, to: EMBER })
     }
@@ -168,7 +189,8 @@ export class Effects {
 
   meteor(x: number, z: number, radius: number) {
     this.flashes.push({ x, z, t: 0, power: 2.4, color: FIRE_LIGHT })
-    for (let i = 0; i < 190; i++) {
+    this.blasts.add('huge', x, 0.9, z)
+    for (let i = 0; i < 90; i++) {
       const a = Math.random() * Math.PI * 2, v = 4 + Math.random() * 17
       this.emit({ x, y: 0.5, z, vx: Math.cos(a) * v, vy: Math.random() * 9, vz: Math.sin(a) * v, max: 0.35 + Math.random() * 0.65, size: 0.2 + Math.random() * 0.45, drag: 3.6, gravity: 5, from: i % 3 ? FIRE : HOT, to: EMBER })
     }
@@ -276,27 +298,23 @@ export class Effects {
       }
     }
     for (let i = 1; i < bolt.points.length; i++) {
-      run(bolt.points[i - 1], bolt.points[i], 0.75, 0.085, (i - 1) * 0.045, true)
-      run(bolt.points[i - 1], bolt.points[i], 1.1, 0.04, (i - 1) * 0.045, false)
+      run(bolt.points[i - 1], bolt.points[i], 0.75, 1, (i - 1) * 0.045, true)
+      run(bolt.points[i - 1], bolt.points[i], 1.1, 0.4, (i - 1) * 0.045, false)
     }
   }
 
   private updateBolts(dt: number) {
-    let n = 0
-    const mid = new THREE.Vector3(), size = new THREE.Vector3(), dir = new THREE.Vector3(), ahead = new THREE.Vector3(0, 0, 1)
+    const n = [0, 0], put = [0, 1].map((k) => this.wires[k].attributes.position as THREE.BufferAttribute)
     this.bolts = this.bolts.filter((b) => (b.t += dt) < BOLT_TIME)
     for (const b of this.bolts) {
-      if (b.t >= b.next) { this.bend(b); b.next = b.t + 0.04 }
+      if (b.t >= b.next) { this.bend(b); b.next = b.t + 0.07 }
       for (const l of b.links) {
-        if (b.t < l.from || n >= MAX_LINKS) continue
-        dir.subVectors(l.b, l.a)
-        const w = l.w * (1 - b.t / BOLT_TIME) ** 0.6
-        this.q.setFromUnitVectors(ahead, size.copy(dir).normalize())
-        this.links.setMatrixAt(n++, this.m.compose(mid.addVectors(l.a, l.b).multiplyScalar(0.5), this.q, size.set(w, w, dir.length() + w)))
+        if (b.t < l.from) continue
+        // Тонкие ветви — только синие, а к концу гаснет и белая жила.
+        for (const k of l.w < 0.6 || b.t > BOLT_TIME * 0.8 ? [1] : [0, 1]) if (n[k] < MAX_LINKS * 2) { put[k].setXYZ(n[k]++, l.a.x, l.a.y, l.a.z); put[k].setXYZ(n[k]++, l.b.x, l.b.y, l.b.z) }
       }
     }
-    this.links.count = n
-    this.links.instanceMatrix.needsUpdate = true
+    put.forEach((a, k) => { a.needsUpdate = true; this.wires[k].setDrawRange(0, n[k]) })
   }
 
   /** Мана струится от кристалла к магу. */
@@ -345,6 +363,7 @@ export class Effects {
     if (shot === 'arrow' || shot === 'spine') { this.sparks(x, y, z, 8, BANE, 4, BANE_DARK); return }
     const fire = shot === 'fire'
     this.flashes.push({ x, z, t: 0, power: fire ? 0.35 : 0.2, color: SHOT_LIGHT[shot] })
+    if (fire) this.blasts.add('small', x, y, z)
     this.sparks(x, y, z, fire ? 22 : 9, fire ? HELL : PLASMA, fire ? 6 : 4.5, fire ? EMBER : PLASMA_DARK)
   }
 
@@ -404,6 +423,7 @@ export class Effects {
   /** Разбитая техника: искры и обломки. */
   wreck(x: number, z: number, big = false) {
     this.explode(x, 1.2, z)
+    if (big) this.blasts.add('middle', x, 1.2, z)
     this.splinters(x, z, true)
     this.sparks(x, 1.4, z, big ? 60 : 22, SPARK, big ? 11 : 7, EMBER)
   }
@@ -429,6 +449,7 @@ export class Effects {
     this.flashes.push({ x, z, t: 0, power: 0.55, color: ACID_LIGHT })
     this.ring(x, z, radius, VENOM)
     this.gore(x, z, true, true)
+    this.blasts.add('acid', x, 0.8, z)
     this.sparks(x, 1, z, 46, VENOM, 9, ICHOR)
     this.stain(x, z, 2, SLIME)
   }
@@ -436,6 +457,7 @@ export class Effects {
   /** Подарок Санты взорвался: огонь, обрывки бумаги и блёстки. */
   giftBurst(x: number, z: number, radius: number) {
     this.explode(x, 0.8, z)
+    this.blasts.add('middle', x, 0.8, z)
     this.ring(x, z, radius, FIRE)
     this.sparks(x, 1, z, 26, TINSEL, 9, EMBER)
     for (const c of CONFETTI) this.sparks(x, 1.2, z, 9, c, 7, c)
@@ -530,20 +552,24 @@ export class Effects {
     for (const f of this.flashes) f.t += dt / (0.4 * f.power)
     this.flashes = this.flashes.filter((f) => f.t < 1)
     this.parts = this.parts.filter((p) => (p.life -= dt) > 0)
-    this.parts.forEach((p, i) => {
+    let dots = 0, discs = 0
+    this.m.makeRotationFromQuaternion(FACE)
+    const e = this.m.elements, turn = [...e]
+    for (const p of this.parts) {
       const k = Math.exp(-p.drag * dt)
       p.vx *= k; p.vz *= k
       p.vy = p.vy * k - p.gravity * dt
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt
       if (p.y < 0.06) { p.y = 0.06; p.vy *= -0.35 }
-      const t = p.life / p.max
-      const s = p.size * (1 + p.grow * (1 - t)) * Math.min(1, t * 1.6)
-      this.q.setFromAxisAngle(this.axis, p.spin + p.life * 8)
-      this.m.makeRotationFromQuaternion(this.q)
-      this.m.scale(new THREE.Vector3(s, s, s)).setPosition(p.x, p.y, p.z)
-      this.mesh.setMatrixAt(i, this.m)
-      this.mesh.setColorAt(i, this.c.lerpColors(p.to, p.from, t * t))
-    })
+      const t = p.life / p.max, s = p.size * (1 + p.grow * (1 - t)) * Math.min(1, t * 1.6), px = Math.max(1, Math.round(s * PPM * 1.7)), round = px >= ROUND
+      for (let j = 0; j < 8; j++) e[j] = turn[j] * px
+      // Встаёт ровно на пиксели: у нечётных размеров центр посередине пикселя.
+      const [sx, sz] = snap(p.x, p.z), half = px % 2 ? 0.5 / PPM : 0, i = round ? discs++ : dots++, mesh = round ? this.discs : this.dots
+      this.m.setPosition(sx + turn[0] * half + turn[4] * half, snapY(p.y) + turn[5] * half, sz + turn[2] * half + turn[6] * half)
+      mesh.setMatrixAt(i, this.m)
+      // Остывает ступенями, как в покадровом рисунке.
+      mesh.setColorAt(i, this.c.lerpColors(p.to, p.from, (Math.ceil(t * 4) / 4) ** 2))
+    }
     this.updateBolts(dt)
     this.fresh = this.fresh.filter((s) => { s.t = Math.min(1, s.t + dt * 1.6); this.spread(s); return s.t < 1 })
     this.rings = this.rings.filter((r) => {
@@ -559,9 +585,8 @@ export class Effects {
       r.mesh.material.opacity = 0.45 * Math.min(1, (1 - r.t) * 3)
       return true
     })
-    this.mesh.count = this.parts.length
-    this.mesh.instanceMatrix.needsUpdate = true
-    this.mesh.instanceColor!.needsUpdate = true
+    this.blasts.update(dt)
+    for (const [mesh, count] of [[this.dots, dots], [this.discs, discs]] as const) { mesh.count = count; mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor!.needsUpdate = true }
   }
 }
 
@@ -632,8 +657,8 @@ const rockGeo = (() => {
   return g
 })()
 const rockGlow = withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(1.8, 0.3, 0.03), transparent: true, opacity: 0.16, depthWrite: false }), 'player')
-const markMat = (opacity: number) => withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.4, 0.05), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }), 'actor')
-const MARK_RING = new THREE.RingGeometry(0.95, 1, 56).rotateX(-Math.PI / 2)
+const markMat = (opacity: number) => withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 0.03, 0.03), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }), 'actor')
+const MARK_RING = new THREE.RingGeometry(0.965, 1, 56).rotateX(-Math.PI / 2)
 const MARK_DISC = new THREE.CircleGeometry(1, 56).rotateX(-Math.PI / 2)
 const markRing = markMat(0.9), markFill = markMat(0.22)
 

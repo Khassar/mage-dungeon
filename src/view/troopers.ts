@@ -200,7 +200,7 @@ export class Tank extends Creature {
 /** Лазер наведения: тонкий луч и пятно на цели; k — насколько близок выстрел (0…1). */
 export class AimLaser {
   readonly group = new THREE.Group()
-  private mats = [0.95, 0.28].map((opacity) => withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 0.25, 0.18), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }), 'player'))
+  private mats = [0.95, 0.28].map((opacity) => withVision(new THREE.MeshBasicMaterial({ color: new THREE.Color(4.5, 0.06, 0.05), transparent: true, opacity, blending: THREE.AdditiveBlending, depthWrite: false }), 'player'))
   private core = new THREE.Mesh(box, this.mats[0])
   private halo = new THREE.Mesh(box, this.mats[1])
   private dot = new THREE.Mesh(new THREE.IcosahedronGeometry(1, 1), this.mats[0])

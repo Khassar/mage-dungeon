@@ -13,13 +13,20 @@ const EMBER_EYE = 0xff7a18
 // ——— Скелет-рыцарь: обугленные кости, рогатый шлем и раскалённый двуручный меч ———
 const charred = ({ l }: Hsl): Hsl => l > 0.6 ? { h: 0.09, s: 0.16, l: l * 0.66 } : { h: 0.66, s: 0.13, l: l * 0.42 }
 
+/** Крупные горящие глаза: по ним врага видно и в темноте, и в толпе. */
+export function burningEyes(root: THREE.Object3D, color: number) {
+  root.traverse((o) => { if (o.name.includes('Eyes')) o.visible = false })
+  root.getObjectByName('head')!.add(...SIDES.map((s) => { const m = new THREE.Mesh(ball, new THREE.MeshStandardMaterial({ color: 0, emissive: color, emissiveIntensity: 2 })); m.position.set(s * 0.19, 0.37, 0.46); m.scale.setScalar(0.1); return m }))
+}
+
 export function makeKnight(root: THREE.Object3D) {
+  burningEyes(root, EMBER_EYE)
   const skins = new Map<THREE.Texture, THREE.Texture>()
   root.traverse((o) => {
     const mesh = o as THREE.Mesh
     if (!mesh.isMesh) return
     const mat = (mesh.material as THREE.MeshStandardMaterial).clone()
-    if (o.name.includes('Eyes')) { mat.map = null; mat.emissiveMap = null; mat.emissive = new THREE.Color(EMBER_EYE); mat.emissiveIntensity = 2.4 } else if (mat.map) {
+    if (mat.map) {
       if (!skins.has(mat.map)) skins.set(mat.map, repaint(mat.map, charred))
       mat.map = skins.get(mat.map)!
     }
@@ -211,7 +218,6 @@ export class Fount implements Body {
 
   constructor() {
     const stone = new THREE.Mesh(FOUNT, withVision(tinted(), 'world')), pool = new THREE.Mesh(POOL, this.lit)
-    stone.castShadow = stone.receiveShadow = true
     pool.position.y = 0.7
     this.root.add(stone, pool, new THREE.Mesh(CIRCLE, this.lit), this.heart)
   }

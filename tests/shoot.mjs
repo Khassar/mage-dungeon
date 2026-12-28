@@ -45,7 +45,7 @@ const SCENES = {
   meteor: `foes(ring('skeleton', 12, 6, 1, 2)); G.world.castMeteor({ aimX: ${X} + 6, aimZ: ${Z} }); G.run(0.62, 20)`,
   impact: `foes(ring('skeleton', 12, 6, 1, 2)); G.world.castMeteor({ aimX: ${X} + 6, aimZ: ${Z} }); G.run(0.86, 20); G.run(0.12, 6)`,
   lightning: `foes(ring('skeleton', 12, 7, 0.8, 2.6)); G.run(0.1); G.world.castLightning({ aimX: ${X} + 7, aimZ: ${Z} }); G.run(0.2, 8)`,
-  loot: `foes([['goblin', -4, -4], ['goblin', 5, -6]]); const [a] = G.world.enemies; G.world.player.orbs = { fire: 2, mana: 3, regen: 1 }; G.world.kill(a, 0, 0, 0); ['fire', 'mana', 'regen'].forEach((kind, i) => G.world.orbs.push({ id: 9000 + i, kind, x: ${X} - 3 + i * 3, z: ${Z} - 7, t: 0 })); G.run(1.2, 6)`,
+  loot: `foes([['goblin', -4, -4], ['goblin', 5, -6]]); const [a] = G.world.enemies; G.world.player.orbs = { fire: 2, mana: 3, regen: 1, life: 0 }; G.world.kill(a, 0, 0, 0); ['fire', 'mana', 'regen'].forEach((kind, i) => G.world.orbs.push({ id: 9000 + i, kind, x: ${X} - 3 + i * 3, z: ${Z} - 7, t: 0 })); G.run(1.2, 6)`,
   teleport: `G.world.enemies.length = 2; G.run(0.4, 10); G.world.castTeleport({ aimX: ${X} + 6, aimZ: ${Z} - 4 }); G.run(0.12, 5)`,
   crystal: `const c = G.world.crystals[0]; G.world.enemies.length = 2; stand(c.x + 2.4, c.z - 1, { mana: 5 }); G.run(0.7, 20)`,
   obelisk: `foes([['skeleton', 0, 40]]); const o = G.world.obelisks[0]; stand(o.x + 4, o.z + 2); G.run(1, 40)`,
@@ -204,5 +204,5 @@ const shoot = async (name) => {
   console.log(`${name}: ok`)
 }
 // Не больше шести страниц сразу, чтобы не перегружать компьютер.
-await Promise.all(Array.from({ length: 6 }, async () => { while (queue.length) await shoot(queue.shift()) }))
+await Promise.all(Array.from({ length: 2 }, async () => { while (queue.length) await shoot(queue.shift()) }))
 await browser.close()

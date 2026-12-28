@@ -134,7 +134,6 @@ export const EGG_LIGHT = new THREE.Color(1, 0.62, 0.16), NEST_LIGHT = new THREE.
 /** Яйцо и круг, в котором ранит его взрыв; k — сколько уже прошло от падения до взрыва. */
 export function makeEgg(blast: number) {
   const mat = withVision(tinted(), 'actor'), body = new THREE.Mesh(EGG, mat), rim = new THREE.Mesh(RING, RIM), fill = new THREE.Mesh(DISC, FILL), group = new THREE.Group()
-  body.castShadow = true
   rim.position.y = 0.07; fill.position.y = 0.06
   rim.scale.setScalar(blast)
   group.add(body, rim, fill)
@@ -239,7 +238,6 @@ export class Nest implements Body {
 
   constructor() {
     const mound = new THREE.Mesh(FLESHY, this.meat)
-    mound.castShadow = mound.receiveShadow = true
     this.flesh.add(mound, new THREE.Mesh(SACS, this.lit))
     this.root.add(this.flesh)
   }

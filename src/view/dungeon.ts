@@ -1,92 +1,36 @@
 import * as THREE from 'three'
-import { CELL } from '../sim/grid.ts'
 import type { Level } from '../sim/level.ts'
 import type { Assets } from './assets.ts'
-import { withVision } from './materials.ts'
+import { Art, brickWall, cellHash, slabFloor, tones } from './paint.ts'
+import { buildFloor, buildShell, footShade } from './stage.ts'
 
-const LAYER = 0.6
-const LAYERS = 5
+const HEIGHT = 3
 export const TORCH_Y = 1.65
+const STONE = tones(68, 0.035, 9, 0.24, 0.74), BLOCK = tones(75, 0.045, 7, 0.27, 0.84), ROOF = tones(280, 0.045, 5, 0.2, 0.42)
 
-function rng(seed: number) {
-  return () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0
-    return seed / 4294967296
-  }
-}
+const FLOOR = slabFloor(7, STONE, { base: 5, chips: 0.03, cracks: 34 }).tex()
+const TOP = slabFloor(3, ROOF, { base: 2, chips: 0.02, cracks: 20 }).tex()
+/** Кладка: чистая, со мхом, с выпавшим камнем, с решёткой стока. */
+const WALLS = (() => {
+  const n = 5, high = 34, art = new Art(24 * n, high, 5), moss = tones(135, 0.09, 4, 0.34, 0.62)
+  for (let i = 0; i < n; i++) brickWall(art, i * 24, high, BLOCK, { high: i === 4 ? 9 : 7, long: 12 })
+  for (let i = 0; i < 40; i++) { const x = 24 + Math.floor(art.rand() * 24), y = Math.floor(art.rand() ** 2 * 16); for (let k = 0; k < 3; k++) art.set(24 + ((x + k) % 24), y, moss[1 + Math.floor(art.rand() * 3)]) }
+  art.rect(54, 15, 8, 6, BLOCK[0]); art.rect(55, 15, 7, 5, 0x120c18); art.rect(54, 14, 9, 1, BLOCK[5])
+  art.stamp(77, 6, ['.dddddddd.', 'dkkkkkkkkd', 'dkmkmkmkkd', 'dkmkmkmkkd', 'dkmkmkmkkd', 'dkmkmkmkkd', 'dddddddddd'], { d: BLOCK[1], k: 0x0c0812, m: 0x6a7080 })
+  return art.tex()
+})()
 
-/** Собирает геометрию подземелья: кладка и плиты — инстансы, мебель — готовые модели. */
+/** Подземелье: плиты и кладка расписаны по пикселям, мебель — готовые модели. */
 export function buildDungeon(level: Level, assets: Assets): THREE.Group {
-  const group = new THREE.Group()
-  const { grid } = level
-  const rand = rng(7)
-  const box = new THREE.BoxGeometry(1, 1, 1)
-
-  type Block = { m: THREE.Matrix4; c: THREE.Color }
-  const bricks: Block[] = [], slabs: Block[] = []
-  const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0)
-  const add = (list: Block[], x: number, y: number, z: number, sx: number, sy: number, sz: number, c: THREE.Color, twist = 0.03) => {
-    q.setFromAxisAngle(up, (rand() - 0.5) * twist)
-    list.push({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), q, new THREE.Vector3(sx, sy, sz)), c })
+  const group = new THREE.Group(), { grid } = level, plain = new THREE.Color(0x8a8378)
+  const tint = (cx: number, cz: number) => {
+    const r = level.rooms.find((q) => cx >= q.x && cx < q.x + q.w && cz >= q.z && cz < q.z + q.h), c = new THREE.Color(r ? r.tint : 0x77746e)
+    // Комнаты различаются тоном, а не яркостью.
+    return new THREE.Color(c.r / plain.r, c.g / plain.g, c.b / plain.b).multiplyScalar(0.95)
   }
-
-  const roomTint = (cx: number, cz: number) => {
-    const r = level.rooms.find((r) => cx >= r.x && cx < r.x + r.w && cz >= r.z && cz < r.z + r.h)
-    return new THREE.Color(r ? r.tint : 0x77746e)
-  }
-  const nearFloor = (cx: number, cz: number) => {
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) if (!grid.isSolid(cx + i, cz + j)) return true
-    return false
-  }
-
-  for (let cz = 0; cz < grid.h; cz++) {
-    for (let cx = 0; cx < grid.w; cx++) {
-      const x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL
-      if (grid.isSolid(cx, cz)) {
-        if (!nearFloor(cx, cz)) continue
-        for (let l = 0; l < LAYERS; l++) {
-          const alongX = (l + cx + cz) % 2 === 0
-          for (const s of [-0.5, 0.5]) {
-            const c = new THREE.Color(0x77716b).multiplyScalar(0.62 + rand() * 0.62)
-            c.offsetHSL((rand() - 0.5) * 0.03, 0, 0)
-            const top = l === LAYERS - 1
-            const h = LAYER - 0.02 - (top ? rand() * 0.14 : 0)
-            const bulge = l === 0 ? 0.1 : 0.03
-            const w = 0.97 + rand() * 0.02, d = CELL + bulge + rand() * 0.05
-            add(bricks, x + (alongX ? 0 : s), l * LAYER + h / 2, z + (alongX ? s : 0), alongX ? d : w + bulge, h, alongX ? w + bulge : d, c)
-          }
-        }
-      } else {
-        const base = roomTint(cx, cz)
-        const shade = () => base.clone().multiplyScalar(0.72 + rand() * 0.38)
-        const kind = rand()
-        const slab = (dx: number, dz: number, w: number, d: number) => {
-          const y = rand() * 0.035
-          add(slabs, x + dx, y - 0.1, z + dz, w - 0.05, 0.2, d - 0.05, shade(), 0.02)
-        }
-        if (kind < 0.35) slab(0, 0, 2, 2)
-        else if (kind < 0.55) { slab(-0.5, 0, 1, 2); slab(0.5, 0, 1, 2) }
-        else if (kind < 0.75) { slab(0, -0.5, 2, 1); slab(0, 0.5, 2, 1) }
-        else for (const a of [-0.5, 0.5]) for (const b of [-0.5, 0.5]) slab(a, b, 1, 1)
-      }
-    }
-  }
-
-  const instances = (list: Block[], mat: THREE.Material) => {
-    const mesh = new THREE.InstancedMesh(box, mat, list.length)
-    list.forEach((b, i) => { mesh.setMatrixAt(i, b.m); mesh.setColorAt(i, b.c) })
-    mesh.receiveShadow = true
-    mesh.frustumCulled = false
-    group.add(mesh)
-  }
-  instances(bricks, withVision(new THREE.MeshLambertMaterial(), 'wall'))
-  instances(slabs, withVision(new THREE.MeshLambertMaterial(), 'world'))
-
-  // Тёмный раствор в швах между плитами.
-  const mortar = new THREE.Mesh(new THREE.PlaneGeometry(grid.worldW, grid.worldH), withVision(new THREE.MeshLambertMaterial({ color: 0x25221f }), 'world'))
-  mortar.rotation.x = -Math.PI / 2
-  mortar.position.set(grid.worldW / 2, -0.04, grid.worldH / 2)
-  group.add(mortar)
+  buildFloor(group, grid, { mode: 'floor', tex: FLOOR }, tint)
+  buildShell(group, grid, { height: HEIGHT, wall: WALLS, top: TOP, tile: (cx, cz) => { const k = cellHash(cx, cz, 9); return k < 0.62 ? 0 : k < 0.78 ? 1 : k < 0.84 ? 2 : k < 0.88 ? 3 : 4 } })
+  footShade(group, (x, z) => grid.isSolid(x, z), grid)
 
   for (const p of level.props) {
     const o = assets.props.get(p.model)!.clone()

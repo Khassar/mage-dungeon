@@ -11,8 +11,15 @@ export function sculpt(parts: Part[]): THREE.BufferGeometry {
     const g = geo.index ? geo.toNonIndexed() : geo.clone()
     m.compose(new THREE.Vector3(...at), q.setFromEuler(e.set(...rot)), new THREE.Vector3(...scale))
     g.applyMatrix4(m)
+    // Глаза и огоньки мельче пикселя пропали бы: раздуваем их до двух.
+    if (glow >= 1.5) {
+      g.computeBoundingBox()
+      const s = g.boundingBox!.getSize(new THREE.Vector3()), o = g.boundingBox!.getCenter(new THREE.Vector3()), up = (v: number) => Math.max(1, 0.13 / v)
+      if (Math.max(s.x, s.y, s.z) < 0.17) g.translate(-o.x, -o.y, -o.z).scale(up(s.x), up(s.y), up(s.z)).translate(o.x, o.y, o.z)
+    }
     g.deleteAttribute('uv')
-    g.computeVertexNormals()
+    // У круглых фигур нормали гладкие: свет ложится чистыми полосами, а не россыпью граней.
+    if (geo.type === 'IcosahedronGeometry') g.computeVertexNormals()
     const n = g.attributes.position.count, colors = new Float32Array(n * 3)
     c.set(color)
     for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3)

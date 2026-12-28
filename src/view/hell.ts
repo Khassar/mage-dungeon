@@ -4,8 +4,10 @@ import { CELL } from '../sim/grid.ts'
 import type { Level } from '../sim/level.ts'
 import { TORCH_Y } from './dungeon.ts'
 import { withVision } from './materials.ts'
+import { Art, brickWall, cellHash, slabFloor, tones } from './paint.ts'
 import { limb } from './rig.ts'
 import { sculpt, tinted, type Part } from './shapes.ts'
+import { buildFloor, buildShell, footShade } from './stage.ts'
 
 const HEIGHT = 3.2
 type V = [number, number, number]
@@ -18,23 +20,26 @@ const skull = (x: number, y: number, z: number, k = 1, color = BONE): Part[] => 
   ...[-1, 1].map((s): Part => ({ geo: ball, color: 0x090405, at: [x + s * 0.065 * k, y, z + 0.14 * k], scale: [0.045 * k, 0.055 * k, 0.045 * k] })),
 ]
 
-/** Облицовка стен лицом к +z: ребристый камень, ниша с черепом, цепи, светящаяся трещина. */
-const COURSE = [b(BASALT, [0, 0.75, 0.04], [1.94, 0.5, 0.12]), b(BASALT, [0, 2.95, 0.08], [2.02, 0.42, 0.22])]
-const WALLS: Part[][] = [
-  [...COURSE, b(BASALT, [-0.5, 1.5, 0.03], [0.94, 0.9, 0.1]), b(BASALT, [0.5, 1.5, 0.05], [0.94, 0.9, 0.1]), b(BASALT, [0, 2.32, 0.04], [1.94, 0.66, 0.1])],
-  [...COURSE, b(BASALT, [-0.78, 1.8, 0.06], [0.34, 1.8, 0.14]), b(BASALT, [0.78, 1.8, 0.06], [0.34, 1.8, 0.14]), b(DARK, [0, 1.8, 0], [1.3, 1.8, 0.03]), ...skull(0, 1.75, 0.12, 1.9)],
-  [...COURSE, b(DARK, [0, 1.85, 0.02], [1.94, 1.8, 0.05]), ...[-0.5, 0, 0.5].flatMap((x, i) => Array.from({ length: 7 - i }, (_, k): Part => ({ geo: new THREE.TorusGeometry(0.085, 0.024, 4, 7), color: 0x6a5c54, at: [x, 2.65 - k * 0.19, 0.12], rot: [0, k % 2 ? 1.57 : 0, 0], scale: [0.8, 1.3, 1] })))],
-  [...COURSE, b(BASALT, [0, 1.85, 0.03], [1.94, 1.74, 0.1]), ...([[[-0.35, 0.98], [-0.12, 1.4]], [[-0.12, 1.4], [-0.3, 1.8]], [[-0.3, 1.8], [0.1, 2.2]], [[0.1, 2.2], [0, 2.7]], [[-0.3, 1.8], [-0.62, 2.1]], [[0.1, 2.2], [0.5, 2.35]]] as const).map(([[x, y], [u, v]], i) => b(LAVA, [(x + u) / 2, (y + v) / 2, 0.085], [i > 3 ? 0.035 : 0.055, Math.hypot(u - x, v - y) + 0.03, 0.03], 1.3, [0, 0, -Math.atan2(u - x, v - y)]))],
-  [...COURSE, b(DARK, [0, 1.85, 0.02], [1.94, 1.74, 0.08]), ...[-0.75, -0.25, 0.25, 0.75].map((x) => limb([x, 0.95, 0.1], [x * 0.92, 2.75, 0.34], 0.1, 0.06, 0x6b5a4c))],
-]
-const FLOORS: Part[][] = [
-  [b(0xffffff, [0, -0.1, 0], [1.95, 0.2, 1.95])],
-  [b(0xffffff, [-0.5, -0.1, 0], [0.95, 0.2, 1.95]), b(0xffffff, [0.5, -0.11, 0], [0.95, 0.2, 1.95])],
-  [b(0xffffff, [0, -0.1, -0.5], [1.95, 0.2, 0.95]), b(0xffffff, [-0.5, -0.115, 0.5], [0.95, 0.2, 0.95]), b(0xffffff, [0.5, -0.095, 0.5], [0.95, 0.2, 0.95])],
-]
+const ASH = tones(345, 0.03, 9, 0.18, 0.62, 310, 40), ROCK = tones(350, 0.035, 8, 0.17, 0.66, 310, 40), CAP = tones(330, 0.03, 5, 0.14, 0.34, 300, 30)
+const FLOOR = slabFloor(13, ASH, { base: 4, chips: 0.05, cracks: 90 }).tex(), TOP = slabFloor(5, CAP, { base: 2, chips: 0.03, cracks: 30 }).tex()
+/** Стены: базальтовая кладка, ниша с черепом, цепи, трещина с лавой, рёбра. */
+const WALLS = (() => {
+  const high = 36, n = 6, art = new Art(24 * n, high, 14), IVORY = tones(80, 0.05, 5, 0.4, 0.84)
+  const skullAt = (x: number, y: number) => art.stamp(x, y, ['.aaaaaa.', 'abbbbbbc', 'abbbbbbc', 'bkkbbkkc', 'bkrbbrkc', 'bbbkkbbc', '.bbbbbc.', '.kbkbkb.'], { a: IVORY[4], b: IVORY[3], c: IVORY[1], k: 0x12080c, r: 0xff7a20 }, { r: 1 })
+  for (let p = 0; p < n; p++) {
+    const x = p * 24
+    brickWall(art, x, high, ROCK, { high: p === 1 ? 12 : 9, long: p === 1 ? 24 : 12 })
+    art.rect(x, 0, 24, 6, ROCK[1]); art.rect(x, 6, 24, 1, ROCK[4]); art.rect(x, 31, 24, 5, ROCK[2]); art.rect(x, 35, 24, 1, ROCK[6]); art.rect(x, 30, 24, 1, ROCK[0])
+    if (p === 2) { art.rect(x + 5, 11, 14, 16, 0x0e080e); art.rect(x + 5, 11, 14, 1, ROCK[5]); art.rect(x + 7, 27, 10, 2, 0x0e080e); skullAt(x + 8, 13) }
+    if (p === 3) for (const [a, len] of [[4, 18], [11, 13], [18, 16]]) for (let k = 0; k < len; k++) { const c = k % 3 === 2 ? 0x2a2028 : k % 3 ? 0x8a7a78 : 0x5a4c50; art.set(x + a, 29 - k, c); if (k % 3 !== 2) art.set(x + a + 1, 29 - k, 0x4a3e44) }
+    if (p === 4) { let a = x + 7; for (let y = 7; y < 30; y++) { art.set(a, y, 0xffb83a, 1); art.set(a - 1, y, 0xe8501a, 0.8); art.set(a + 1, y, 0xb02a12, 0.6); if (y === 16) for (let k = 0; k < 7; k++) art.set(a + 2 + k, y + Math.floor(k / 2), 0xff7a20, 0.9); if (art.rand() < 0.6) a += art.rand() < 0.62 ? 1 : -1 } }
+    if (p === 5) for (const a of [2, 8, 14, 20]) for (let y = 7; y < 28; y++) { art.set(x + a, y, IVORY[y > 22 ? 3 : 2]); art.set(x + a + 1, y, IVORY[1]); art.set(x + a + 2, y, 0x160c12) }
+  }
+  return art.tex()
+})()
 /** Плита, расколотая лавой: ломаная трещина от края до края с ответвлениями. */
 const vein = (pts: [number, number][], w: number): Part[] => pts.slice(1).map(([x, z], i) => { const [a, c] = pts[i], l = Math.hypot(x - a, z - c); return b(LAVA, [(a + x) / 2, 0.005, (c + z) / 2], [w, 0.02, l + w * 0.6], 1.1, [0, Math.atan2(x - a, z - c), 0]) })
-const CRACK = [b(0x463c44, [0, -0.1, 0], [1.95, 0.2, 1.95]), ...vein([[-0.97, -0.5], [-0.55, -0.62], [-0.3, -0.2], [0.12, -0.12], [0.3, 0.32], [0.72, 0.38], [0.97, 0.72]], 0.07), ...vein([[-0.3, -0.2], [-0.42, 0.25], [-0.2, 0.55], [-0.36, 0.97]], 0.045), ...vein([[0.12, -0.12], [0.38, -0.46], [0.34, -0.97]], 0.045), ...vein([[0.72, 0.38], [0.97, 0.12]], 0.035)]
+const CRACK = [...vein([[-0.97, -0.5], [-0.55, -0.62], [-0.3, -0.2], [0.12, -0.12], [0.3, 0.32], [0.72, 0.38], [0.97, 0.72]], 0.07), ...vein([[-0.3, -0.2], [-0.42, 0.25], [-0.2, 0.55], [-0.36, 0.97]], 0.045), ...vein([[0.12, -0.12], [0.38, -0.46], [0.34, -0.97]], 0.045), ...vein([[0.72, 0.38], [0.97, 0.12]], 0.035)]
 
 const SCONCE = sculpt([
   b(IRON, [0, TORCH_Y - 0.1, 0.05], [0.42, 0.9, 0.12]), limb([0, TORCH_Y - 0.35, 0.1], [0, TORCH_Y + 0.1, 0.46], 0.07, 0.06, IRON), ...skull(0, TORCH_Y - 0.1, 0.16, 1.2),
@@ -81,49 +86,32 @@ export function buildHellView(level: Level): THREE.Group {
     if (!list.length) return
     const mesh = new THREE.InstancedMesh(geo, withVision(tinted(), kind), list.length)
     list.forEach((o, i) => { mesh.setMatrixAt(i, o.m); mesh.setColorAt(i, o.c) })
-    mesh.receiveShadow = true
     mesh.frustumCulled = false
     group.add(mesh)
   }
-  const cores: Item[] = [], walls: Item[][] = WALLS.map(() => []), floors: Item[][] = FLOORS.map(() => []), cracks: Item[] = []
+  const cracks: Item[] = [], glum = new THREE.Color(0x5a5260)
   for (let cz = 0; cz < grid.h; cz++) for (let cx = 0; cx < grid.w; cx++) {
+    if (grid.isSolid(cx, cz)) continue
     const x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL
-    if (!grid.isSolid(cx, cz)) {
-      const r = level.rooms.find((o) => cx >= o.x && cx < o.x + o.w && cz >= o.z && cz < o.z + o.h), turn = Math.floor(rand() * 4) * Math.PI / 2
-      // Возле лавы и источников пол трескается чаще.
-      const hot = [...level.pools, ...level.springs].some((o) => Math.hypot(o.x - x, o.z - z) < 7)
-      if (rand() < (hot ? 0.16 : 0.035)) cracks.push(item(x, z, turn, new THREE.Color().setScalar(0.8 + rand() * 0.3)))
-      else floors[Math.floor(rand() * 3)].push(item(x, z, turn, new THREE.Color(r ? r.tint : 0x7a666a).lerp(new THREE.Color(0x5a5260), 0.45).multiplyScalar(0.5 + rand() * 0.28)))
-      continue
-    }
-    let near = false
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) near ||= !grid.isSolid(cx + i, cz + j)
-    if (!near) continue
-    const shade = new THREE.Color().setScalar(0.75 + rand() * 0.4)
-    cores.push(item(x, z, 0, shade))
-    for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      if (grid.isSolid(cx + dx, cz + dz)) continue
-      const wx = x + dx, wz = z + dz, lit = level.torches.some((t) => Math.hypot(t.x - wx, t.z - wz) < 1.2)
-      walls[lit ? 0 : [0, 0, 0, 0, 1, 2, 3, 3, 4][Math.floor(rand() * 9)]].push(item(wx, wz, Math.atan2(dx, dz), shade))
-    }
+    // Возле лавы и источников пол трескается чаще.
+    const hot = [...level.pools, ...level.springs].some((o) => Math.hypot(o.x - x, o.z - z) < 7)
+    if (rand() < (hot ? 0.16 : 0.035)) cracks.push(item(x, z, Math.floor(rand() * 4) * Math.PI / 2))
   }
-  instances(sculpt([b(0x3b2f35, [0, HEIGHT / 2, 0], [2, HEIGHT, 2])]), cores, 'wall')
-  instances(sculpt([b(DARK, [0, 0.27, 0], [2.14, 0.54, 2.14])]), cores, 'world')
-  WALLS.forEach((p, i) => instances(sculpt(p), walls[i], 'wall'))
-  FLOORS.forEach((p, i) => instances(sculpt(p), floors[i], 'world'))
+  buildFloor(group, grid, { mode: 'floor', tex: FLOOR }, (cx, cz) => {
+    const r = level.rooms.find((o) => cx >= o.x && cx < o.x + o.w && cz >= o.z && cz < o.z + o.h), c = new THREE.Color(r ? r.tint : 0x7a666a).lerp(glum, 0.55)
+    return c.multiplyScalar(0.8 / Math.max(c.r, c.g, c.b))
+  })
+  const lit = (x: number, z: number) => level.torches.some((t) => Math.hypot(t.x - x, t.z - z) < 1.2)
+  buildShell(group, grid, { height: HEIGHT, wall: WALLS, top: TOP, tile: (cx, cz, dx, dz) => lit((cx + 0.5) * CELL + dx, (cz + 0.5) * CELL + dz) ? 0 : [0, 0, 0, 1, 1, 2, 3, 4, 4, 5][Math.floor(cellHash(cx + dx * 3, cz + dz * 5, 3) * 10)] })
+  footShade(group, (x, z) => grid.isSolid(x, z), grid)
   instances(sculpt(CRACK), cracks, 'world')
   instances(SCONCE, level.torches.map((t) => item(t.x, t.z, t.rot)), 'wall')
 
-  // В щелях между плитами тлеет.
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(grid.worldW, grid.worldH).rotateX(-Math.PI / 2), withVision(new THREE.MeshLambertMaterial({ color: 0x2a1210 }), 'world'))
-  under.position.set(grid.worldW / 2, -0.06, grid.worldH / 2)
-  group.add(under)
   const mat = withVision(tinted(), 'world'), models = furniture()
   const place = (geo: THREE.BufferGeometry, x: number, z: number, rot: number) => {
     const m = new THREE.Mesh(geo, mat)
     m.position.set(x, 0, z)
     m.rotation.y = rot
-    m.castShadow = m.receiveShadow = true
     group.add(m)
   }
   for (const p of level.pools) place(lava(p.r, rand), p.x, p.z, 0)

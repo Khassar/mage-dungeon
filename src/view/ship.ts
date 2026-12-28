@@ -3,34 +3,71 @@ import { CELL } from '../sim/grid.ts'
 import type { Lamp, Level } from '../sim/level.ts'
 import { rng } from '../sim/crowd.ts'
 import { withVision } from './materials.ts'
+import { Art, FLOOR_H, FLOOR_W, cellHash, spot, tones } from './paint.ts'
 import { limb } from './rig.ts'
 import { sculpt, tinted, type Part } from './shapes.ts'
+import { Quads, buildFloor, buildShell, footShade, painted } from './stage.ts'
 
 const HEIGHT = 3
 const box = new THREE.BoxGeometry(1, 1, 1), ball = new THREE.IcosahedronGeometry(1, 1), can = new THREE.CylinderGeometry(1, 1, 1, 10)
-const STEEL = 0x5b626c, DARK = 0x23272e, RUST = 0x5a3524, GORE = 0x3a0608, FLESH = 0x33171a, CYAN = 0x3f9fb4, AMBER = 0xffa52e, GREEN = 0x5dff7a, RED = 0xff4a38
+const STEEL = 0x5b626c, DARK = 0x23272e, GORE = 0x3a0608, FLESH = 0x33171a, CYAN = 0x3f9fb4, AMBER = 0xffa52e, GREEN = 0x5dff7a, RED = 0xff4a38
 type V = [number, number, number]
 const b = (color: number, at: V, scale: V, glow = 0, rot: V = [0, 0, 0]): Part => ({ geo: box, color, at, scale, rot, glow })
 
-/** Стеновые панели: лежат в плоскости стены, лицом к +z. */
-const PANELS: Part[][] = [
-  [b(STEEL, [0, 1.62, 0.03], [1.86, 1.5, 0.1]), b(DARK, [0, 1.62, 0.09], [1.3, 0.1, 0.05]), b(STEEL, [0, 2.7, 0.07], [2, 0.36, 0.2])],
-  [b(STEEL, [-0.48, 1.62, 0.04], [0.86, 1.5, 0.12]), b(STEEL, [0.48, 1.62, 0.04], [0.86, 1.5, 0.12]), b(RUST, [0, 1.62, 0.02], [0.05, 1.3, 0.04]), b(STEEL, [0, 2.7, 0.07], [2, 0.36, 0.2])],
-  [b(DARK, [0, 1.6, 0.02], [1.9, 1.5, 0.06]), limb([-1, 1.25, 0.14], [1, 1.25, 0.14], 0.1, 0.1, 0xb06a3a, 0, 6), limb([-1, 1.62, 0.12], [1, 1.62, 0.12], 0.08, 0.08, STEEL, 0, 6), limb([-1, 1.95, 0.14], [1, 1.95, 0.14], 0.11, 0.11, 0x3c5058, 0, 6), b(STEEL, [0, 2.7, 0.07], [2, 0.36, 0.2])],
-  // Панель, распоротая когтями.
-  [b(STEEL, [0, 1.62, 0.03], [1.86, 1.5, 0.1]), b(STEEL, [0, 2.7, 0.07], [2, 0.36, 0.2]), ...[-0.34, -0.06, 0.22, 0.48].flatMap((x, i) => [b(0x07080a, [x, 1.6 + (i % 2) * 0.1, 0.085], [0.07, 1.15 - i * 0.12, 0.02], 0, [0, 0, -0.42]), b(GORE, [x + 0.05, 1.42 + (i % 2) * 0.1, 0.09], [0.03, 0.7, 0.02], 0, [0, 0, -0.42])])],
-  // Вырванная панель: наружу торчат провода.
-  [b(0x08090c, [0, 1.62, 0.01], [1.86, 1.5, 0.05]), b(STEEL, [-0.5, 1.2, 0.2], [0.9, 1.2, 0.06], 0, [0.25, 0.35, 0.3]), b(RUST, [0, 2.7, 0.07], [2, 0.36, 0.2]), ...[-0.1, 0.18, 0.42, 0.66].flatMap((x, i) => [limb([x, 2.4, 0.08], [x + 0.1, 1.7 - i * 0.13, 0.26 + (i % 2) * 0.12], 0.03, 0.03, [0x5e1a14, 0x1c1e22, 0x57481c, 0x1c1e22][i], 0, 4), limb([x + 0.1, 1.7 - i * 0.13, 0.26 + (i % 2) * 0.12], [x + 0.02, 1.3 - i * 0.12, 0.2], 0.03, 0.015, [0x5e1a14, 0x1c1e22, 0x57481c, 0x1c1e22][i], 0, 4)])],
-]
-/** Нижний пояс остаётся на месте, даже когда стена срезана ради обзора. */
-const PLINTH: Part[] = [b(DARK, [0, 0.28, 0.05], [2, 0.56, 0.16]), b(RUST, [0, 0.5, 0.08], [2, 0.1, 0.18])]
-
-const TILES: Part[][] = [
-  [b(0xffffff, [0, -0.05, 0], [1.93, 0.1, 1.93])],
-  [b(0xffffff, [-0.49, -0.05, 0], [0.94, 0.1, 1.93]), b(0xe2e2e2, [0.49, -0.05, 0], [0.94, 0.1, 1.93])],
-  // Решётчатый настил.
-  [b(0x606468, [0, -0.09, 0], [1.93, 0.04, 1.93]), ...[-0.8, -0.48, -0.16, 0.16, 0.48, 0.8].map((x) => b(0xf0f0f0, [x, -0.045, 0], [0.12, 0.09, 1.93])), ...[-0.9, 0, 0.9].map((z) => b(0xf0f0f0, [0, -0.04, z], [1.93, 0.08, 0.12]))],
-]
+const PLATE = tones(225, 0.02, 9, 0.2, 0.72, 265, 200), HULL = tones(235, 0.028, 8, 0.18, 0.74, 270, 200), COPPER = tones(45, 0.08, 5, 0.26, 0.62, 330, 70)
+/** Настил: стальные листы с заклёпками, решётки над пустотой, ржавые потёки и жёлтая разметка. */
+const DECK = (() => {
+  const art = new Art(FLOOR_W, FLOOR_H, 19)
+  const at = (px: number, py: number) => { const [x, z] = spot(px, py), cx = Math.floor(x / 2), cz = Math.floor(z / 2); return { cx, cz, u: x - cx * 2, v: z - cz * 2, k: cellHash(cx, cz, 4) } }
+  art.each((px, py) => {
+    const { cx, cz, u, v, k } = at(px, py), n = at(px, py - 1), up = at(px, py + 1), tone = 3 + (cellHash(cx, cz, 5) < 0.25 ? -1 : cellHash(cx, cz, 5) > 0.85 ? 1 : 0)
+    if (n.cx !== cx || n.cz !== cz) { art.set(px, py, PLATE[0]); return }
+    if (up.cx !== cx || up.cz !== cz) { art.set(px, py, PLATE[tone + 2]); return }
+    if (k < 0.13) {
+      // Решётка: прутья вдоль одной оси, между ними чёрная пустота.
+      const s = (cellHash(cx, cz, 6) < 0.5 ? u : v) * 4, bar = s - Math.floor(s) < 0.5
+      art.set(px, py, u < 0.16 || v < 0.16 || u > 1.84 || v > 1.84 ? PLATE[tone] : bar ? PLATE[tone] : 0x07090d)
+      return
+    }
+    // Половинки: шов посередине листа.
+    if (k > 0.72 && Math.floor(u) !== Math.floor(n.u)) { art.set(px, py, PLATE[1]); return }
+    const corner = Math.min(u, 2 - u) > 0.14 && Math.min(u, 2 - u) < 0.3 && Math.min(v, 2 - v) > 0.14 && Math.min(v, 2 - v) < 0.3
+    art.set(px, py, corner ? PLATE[tone + 2] : k > 0.6 && k < 0.64 && Math.min(u, v) > 0.2 && Math.max(u, v) < 1.8 && Math.floor((u + v) * 3) % 2 ? 0x8a6a28 : PLATE[tone])
+  })
+  for (let i = 0; i < 170; i++) { const x = Math.floor(art.rand() * FLOOR_W), y = Math.floor(art.rand() * FLOOR_H), w = 2 + Math.floor(art.rand() * 5), c = i % 3 ? PLATE[2 + (i % 2) * 3] : COPPER[1]; for (let k = 0; k < w; k++) if (at(x + k, y).k > 0.13) art.set(x + k, y + (i % 2 ? Math.floor(k / 2) : 0), c) }
+  return art.tex()
+})()
+const LID = (() => { const art = new Art(48, 36, 2); art.each((x, y) => art.set(x, y, HULL[2])); for (let i = 0; i < 4; i++) for (let k = 0; k < 24; k++) { art.set(k * 2 + (i % 2 ? 0 : 1), Math.floor(k * 1.5) + i * 9, HULL[1]) } return art.tex() })()
+/** Стеновые панели: гладкая, двойная, с трубами, распоротая когтями, вырванная с проводами, со щитком. */
+const PANELS = (() => {
+  const high = 34, n = 7, art = new Art(24 * n, high, 6)
+  for (let p = 0; p < n; p++) {
+    const x = p * 24, box = (a: number, y: number, w: number, h: number, t = 4) => { art.rect(x + a, y, w, h, HULL[t]); art.rect(x + a, y + h - 1, w, 1, HULL[t + 2]); art.rect(x + a, y, 1, h, HULL[t + 1]); art.rect(x + a, y, w, 1, HULL[t - 2]); art.rect(x + a + w - 1, y, 1, h, HULL[t - 1]) }
+    art.rect(x, 0, 24, high, HULL[1])
+    // Цоколь с ржавой полосой и балка поверху.
+    art.rect(x, 0, 24, 5, HULL[2]); art.rect(x, 5, 24, 1, COPPER[2]); art.rect(x, 6, 24, 1, HULL[0]); box(0, 28, 24, 5, 4); art.rect(x, 33, 24, 1, HULL[6])
+    if (p === 2) for (const [y, c] of [[9, COPPER], [14, HULL], [20, COPPER]] as const) { art.rect(x, y, 24, 4, c[2]); art.rect(x, y + 3, 24, 1, c[3]); art.rect(x, y + 2, 24, 1, c[4]); art.rect(x, y, 24, 1, c[0]); art.rect(x + 6 + (y % 3) * 4, y - 1, 3, 6, HULL[3]) }
+    else if (p === 4) {
+      art.rect(x + 2, 8, 20, 19, 0x08090d); box(2, 8, 9, 13, 3)
+      for (const [a, len, c] of [[12, 12, 0xa03028], [15, 9, 0x4a5058], [17, 15, 0xb08a30], [20, 7, 0xa03028]]) { let q = a; for (let i = 0; i < len; i++) { art.set(x + q, 26 - i, c); if (i % 4 === 3) q += art.rand() < 0.5 ? 1 : -1 } }
+    } else if (p === 1) { box(1, 8, 10, 19); box(13, 8, 10, 19) } else {
+      box(1, 8, 22, 19)
+      for (const [a, y] of [[3, 10], [20, 10], [3, 24], [20, 24]]) art.set(x + a, y, HULL[6])
+      if (p === 0) { art.rect(x + 6, 17, 12, 1, HULL[2]); art.rect(x + 6, 16, 12, 1, HULL[5]) }
+      if (p === 3) for (let i = 0; i < 4; i++) for (let k = 0; k < 13 - i; k++) { const a = x + 5 + i * 4 + Math.floor(k / 3); art.set(a, 10 + k, 0x07080c); art.set(a + 1, 10 + k, k > 6 ? HULL[6] : 0x5a0c10) }
+      if (p === 5) { art.rect(x + 5, 12, 14, 11, HULL[1]); for (let i = 0; i < 6; i++) art.rect(x + 7 + (i % 3) * 4, 14 + Math.floor(i / 3) * 4, 2, 2, [0x5dff9a, 0xffb040, 0xff5040][(i * 2) % 3], 0.75) }
+      if (p === 6) { for (let y = 10; y < 26; y += 2) art.rect(x + 4, y, 16, 1, HULL[2]) }
+    }
+  }
+  return art.tex()
+})()
+/** Иллюминатор: под ногами чёрный космос и звёзды. */
+const SPACE = (() => {
+  const art = new Art(96, 72, 12)
+  art.each((x, y) => art.set(x, y, 0x05060e, 0.6))
+  for (let i = 0; i < 90; i++) { const x = Math.floor(art.rand() * 96), y = Math.floor(art.rand() * 72); art.set(x, y, [0xcfe4ff, 0x6a7ab8, 0xffd9a0][i % 3], 1); if (i % 11 === 0) art.stamp(x - 1, y - 1, ['.s.', 'sws', '.s.'], { s: 0x7a9ae8, w: 0xffffff }, { s: 1, w: 1 }) }
+  return art.tex()
+})()
 
 function furniture(): Record<string, THREE.BufferGeometry> {
   const screens = (n: number, y: number, z: number, tilt: number): Part[] => Array.from({ length: n }, (_, i) => b([CYAN, GREEN, AMBER][i % 3], [(i - (n - 1) / 2) * 0.66, y, z], [0.52, 0.34, 0.03], 0.9, [tilt, 0, 0]))
@@ -56,7 +93,6 @@ const VENT_FRAME = sculpt([b(0x050608, [0, 0.95, 0.02], [1.7, 1.35, 0.12]), ...[
 const VENT_GRATE = sculpt([...[0, 1, 2, 3, 4].map((i) => b(0x9aa5b4, [0, 0.45 + i * 0.25, 0.15], [1.66, 0.11, 0.05], 0, [0.5, 0, 0])), ...[-0.8, 0, 0.8].map((x) => b(STEEL, [x, 0.95, 0.14], [0.07, 1.24, 0.07]))])
 export const makeVentGrate = () => {
   const mesh = new THREE.Mesh(VENT_GRATE, withVision(tinted(), 'wall'))
-  mesh.castShadow = mesh.receiveShadow = true
   return mesh
 }
 
@@ -68,7 +104,6 @@ const CHEST = sculpt([
 /** Космический контейнер вместо золотого сундука. */
 export const makeSpaceChest = () => {
   const mesh = new THREE.Mesh(CHEST, withVision(tinted(), 'world'))
-  mesh.castShadow = mesh.receiveShadow = true
   return mesh
 }
 
@@ -141,7 +176,6 @@ function carnage(level: Level, group: THREE.Group, instances: (geo: THREE.Buffer
   }
   const floor = new THREE.InstancedMesh(blot(), withVision(new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.88, depthWrite: false }), 'world'), pools.length)
   pools.forEach((o, i) => { floor.setMatrixAt(i, o.m); floor.setColorAt(i, o.c) })
-  floor.receiveShadow = true
   floor.frustumCulled = false
   group.add(floor)
   instances(BODY, bodies, 'world')
@@ -160,14 +194,13 @@ export const makeVentEyes = () => new THREE.Mesh(EYES, withVision(tinted(), 'act
 
 /** Корабль: стальной настил, панели с трубами, лампы, решётки вентиляции и иллюминаторы в полу. */
 export function buildShipView(level: Level): THREE.Group {
-  const group = new THREE.Group(), { grid } = level, rand = rng(19)
+  const group = new THREE.Group(), { grid } = level
   const q = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1)
   const item = (x: number, z: number, rot: number, c: THREE.Color): Item => ({ m: new THREE.Matrix4().compose(new THREE.Vector3(x, 0, z), q.setFromAxisAngle(up, rot), one), c })
   const instances = (geo: THREE.BufferGeometry, list: Item[], kind: 'wall' | 'world') => {
     if (!list.length) return
     const mesh = new THREE.InstancedMesh(geo, withVision(tinted(), kind), list.length)
     list.forEach((o, i) => { mesh.setMatrixAt(i, o.m); mesh.setColorAt(i, o.c) })
-    mesh.receiveShadow = true
     mesh.frustumCulled = false
     group.add(mesh)
   }
@@ -175,53 +208,26 @@ export function buildShipView(level: Level): THREE.Group {
   const windows = level.rooms.filter((_, i) => i % 3 === 1).map((r) => ({ x: r.x + Math.floor(r.w / 2) - 1, z: r.z + Math.floor(r.h / 2) - 1 }))
   const nearLight = (x: number, z: number) => [...level.vents, ...level.lamps].some((v) => Math.hypot(v.x - x, v.z - z) < 1.4)
 
-  const cores: Item[] = [], tops: Item[] = [], plinths: Item[] = [], glass: Item[] = [], panels: Item[][] = PANELS.map(() => []), tiles: Item[][] = TILES.map(() => [])
-  for (let cz = 0; cz < grid.h; cz++) for (let cx = 0; cx < grid.w; cx++) {
-    const x = (cx + 0.5) * CELL, z = (cz + 0.5) * CELL
-    if (!grid.isSolid(cx, cz)) {
-      if (windows.some((w) => cx >= w.x && cx < w.x + 2 && cz >= w.z && cz < w.z + 2)) { glass.push(item(x, z, Math.floor(rand() * 4) * Math.PI / 2, new THREE.Color(1, 1, 1))); continue }
-      const r = room(cx, cz), c = new THREE.Color(r ? r.tint : 0x7f8794).multiplyScalar(0.36 + rand() ** 2 * 0.26).lerp(new THREE.Color(RUST), rand() < 0.22 ? 0.35 : 0.06)
-      tiles[!r && rand() < 0.55 ? 2 : rand() < 0.3 ? 1 : rand() < 0.08 ? 2 : 0].push(item(x, z, Math.floor(rand() * 2) * Math.PI / 2, c))
-      continue
-    }
-    let near = false
-    for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) near ||= !grid.isSolid(cx + i, cz + j)
-    if (!near) continue
-    const shade = new THREE.Color().setScalar(0.6 + rand() * 0.35)
-    cores.push(item(x, z, 0, shade)); tops.push(item(x, z, 0, shade))
-    for (const [dx, dz] of [[0, 1], [0, -1], [1, 0], [-1, 0]]) {
-      if (grid.isSolid(cx + dx, cz + dz)) continue
-      const wx = x + dx, wz = z + dz, rot = Math.atan2(dx, dz)
-      plinths.push(item(wx, wz, rot, shade))
-      panels[nearLight(wx, wz) ? 0 : [0, 0, 0, 0, 1, 1, 2, 2, 3, 4][Math.floor(rand() * 10)]].push(item(wx, wz, rot, shade))
-    }
-  }
-  instances(sculpt([b(0x4a5261, [0, HEIGHT / 2, 0], [2, HEIGHT, 2])]), tops, 'wall')
-  instances(sculpt([b(0x2b313b, [0, 0.28, 0], [2, 0.56, 2])]), cores, 'world')
-  instances(sculpt(PLINTH), plinths, 'world')
-  PANELS.forEach((p, i) => instances(sculpt(p), panels[i], 'wall'))
-  TILES.forEach((p, i) => instances(sculpt(p), tiles[i], 'world'))
-  // Иллюминатор: под ногами чёрный космос и звёзды.
-  const stars = Array.from({ length: 13 }, (): Part => { const s = 0.012 + rand() ** 3 * 0.035; return { geo: box, color: rand() < 0.25 ? 0xffd9a0 : 0xcfe4ff, at: [(rand() - 0.5) * 1.8, -0.055, (rand() - 0.5) * 1.8], rot: [0, 0.78, 0], scale: [s, 0.02, s], glow: 1.6 } })
-  instances(sculpt([b(0x04060f, [0, -0.1, 0], [2, 0.08, 2]), ...stars]), glass, 'world')
+  const isWindow = (cx: number, cz: number) => windows.some((w) => cx >= w.x && cx < w.x + 2 && cz >= w.z && cz < w.z + 2)
+  const tint = (cx: number, cz: number) => { const r = room(cx, cz), c = new THREE.Color(r ? r.tint : 0x7f8794), m = Math.max(c.r, c.g, c.b); return c.multiplyScalar(0.62 / m).lerp(new THREE.Color(0.62, 0.62, 0.62), 0.45) }
+  buildFloor(group, grid, { mode: 'floor', tex: DECK }, tint, (cx, cz) => !grid.isSolid(cx, cz) && !isWindow(cx, cz))
+  const glass = new Quads()
+  for (const w of windows) glass.floor(w.x * CELL, 0, w.z * CELL, 4, 4)
+  if (windows.length) group.add(glass.mesh(painted('world', { mode: 'floor', tex: SPACE })))
+  buildShell(group, grid, { height: HEIGHT, wall: PANELS, top: LID, tint: () => new THREE.Color(0.8, 0.8, 0.8), tile: (cx, cz, dx, dz) => nearLight((cx + 0.5) * CELL + dx, (cz + 0.5) * CELL + dz) ? 0 : [0, 0, 1, 1, 2, 2, 3, 4, 5, 6][Math.floor(cellHash(cx + dx * 3, cz + dz * 5, 8) * 10)] })
+  footShade(group, (x, z) => grid.isSolid(x, z), grid)
   const frame = tinted()
   for (const w of windows) {
     const m = new THREE.Mesh(sculpt([...[-1, 1].flatMap((s) => [b(STEEL, [s * 2, 0, 0], [0.2, 0.1, 4.2]), b(STEEL, [0, 0, s * 2], [4.2, 0.1, 0.2])]), b(STEEL, [0, -0.02, 0], [0.1, 0.06, 4]), b(STEEL, [0, -0.02, 0], [4, 0.06, 0.1])]), withVision(frame, 'world'))
     m.position.set((w.x + 1) * CELL, 0, (w.z + 1) * CELL)
-    m.receiveShadow = true
     group.add(m)
   }
-
-  const under = new THREE.Mesh(new THREE.PlaneGeometry(grid.worldW, grid.worldH).rotateX(-Math.PI / 2), withVision(new THREE.MeshLambertMaterial({ color: 0x14171c }), 'world'))
-  under.position.set(grid.worldW / 2, -0.12, grid.worldH / 2)
-  group.add(under)
 
   const models = furniture(), mat = withVision(tinted(), 'world')
   for (const p of level.props) {
     const m = new THREE.Mesh(models[p.model], mat)
     m.position.set(p.x, 0, p.z)
     m.rotation.y = p.rot
-    m.castShadow = m.receiveShadow = true
     group.add(m)
   }
   const white = new THREE.Color(1, 1, 1)

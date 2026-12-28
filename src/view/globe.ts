@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { EMIT, gridUniforms } from './pixel.ts'
 
 /** Радиус целого шара и высота, на которой он летит. */
 export const GLOBE_R = 1.45, GLOBE_Y = 1.6
@@ -15,7 +16,7 @@ const NOISE = /* glsl */ `
 
 /** Сгусток энергии: синяя плазма, по которой бегут разряды, белое ядро и сияние вокруг. */
 export function makeGlobe() {
-  const uniforms = { uTime: { value: Math.random() * 50 } }
+  const uniforms = { ...gridUniforms, uTime: { value: Math.random() * 50 } }
   const vertexShader = /* glsl */ `
     uniform float uTime; varying vec3 vP, vN, vV; ${NOISE}
     void main() {
@@ -27,9 +28,9 @@ export function makeGlobe() {
       gl_Position = projectionMatrix * mv;
     }`
   const plasma = new THREE.Mesh(SHELL, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, uniforms, vertexShader,
+    transparent: true, depthWrite: false, blending: THREE.NoBlending, uniforms, vertexShader,
     fragmentShader: /* glsl */ `
-      uniform float uTime; varying vec3 vP, vN, vV; ${NOISE}
+      uniform float uTime; varying vec3 vP, vN, vV; ${NOISE} ${EMIT}
       // Тонкая светлая жила там, где шум проходит через середину.
       float vein(vec3 p, float w) { return smoothstep(w, 0.0, abs(noise(p) - 0.5)); }
       void main() {
@@ -38,16 +39,16 @@ export function makeGlobe() {
         float v = vein(warp, 0.055) + 0.7 * vein(warp * 1.9 + 7.0 + uTime * 0.7, 0.05);
         v *= 0.65 + 0.35 * sin(uTime * 23.0 + vP.y * 5.0);
         float heart = pow(facing, 5.0);
-        vec3 col = mix(vec3(0.05, 0.07, 0.75), vec3(0.3, 0.12, 1.1), noise(vP * 2.0 + uTime * 0.6));
-        col += vec3(0.35, 1.05, 2.9) * v + vec3(0.1, 0.4, 2.0) * rim + vec3(0.35, 0.7, 1.8) * heart * 0.6;
-        gl_FragColor = vec4(col, clamp(0.5 + rim * 0.4 + v * 0.5 + heart * 0.4, 0.0, 1.0));
+        float k = v * 0.9 + heart * 0.55 + rim * 0.5 + (bayer(ivec2(gl_FragCoord.xy) + ivec2(uPix)) - 0.5) * 0.18;
+        vec3 deep = noise(vP * 2.0 + uTime * 0.6) > 0.5 ? vec3(0.36, 0.2, 0.75) : vec3(0.2, 0.24, 0.78);
+        emit(k > 0.8 ? vec3(0.95, 1.0, 1.0) : k > 0.5 ? vec3(0.5, 0.88, 1.0) : k > 0.26 ? vec3(0.26, 0.52, 0.98) : deep, 0.72 + k);
       }`,
   }))
   const halo = new THREE.Mesh(SHELL, new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms, vertexShader,
+    transparent: true, depthWrite: false, blending: THREE.NoBlending, uniforms, vertexShader,
     fragmentShader: /* glsl */ `
-      varying vec3 vN, vV;
-      void main() { float f = abs(dot(normalize(vN), normalize(vV))); gl_FragColor = vec4(vec3(0.1, 0.28, 1.0) * f * f * 0.3, 1.0); }`,
+      varying vec3 vN, vV; ${EMIT}
+      void main() { float f = abs(dot(normalize(vN), normalize(vV))); emit(vec3(0.22, 0.4, 0.95), f * f * 0.42); }`,
   }))
   halo.scale.setScalar(1.45)
   plasma.renderOrder = 4

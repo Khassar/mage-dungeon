@@ -4,7 +4,7 @@ export const MAX_LEVEL = 5
 
 /** Заклинания первого уровня. cost — расход маны; у струи он посекундный. */
 export const SPELLS = {
-  fireball: { cost: 4, cooldown: 0.28, speed: 39, radius: 0.32, life: 2, damage: 30, splash: 15, splashRadius: 1.25, knock: 8 },
+  fireball: { cost: 4, cooldown: 0.28, speed: 39, radius: 0.32, life: 2, damage: 24, splash: 12, splashRadius: 1.25, knock: 8 },
   flame: { cost: 39, minMana: 8, dps: 150, range: 10.5, halfWidth: 0.75, spread: 0.11, tick: 0.1, turn: 5.5, slow: 0.4 },
   /** Метеор ранит всех в круге radius одинаково: damage, хоть по обычному врагу, хоть по боссу. */
   meteor: { cost: 60, damage: 220, cooldown: 3, delay: 0.85, radius: 5.6, range: 28, knock: 15 },
@@ -23,7 +23,7 @@ export type Spells = typeof SPELLS
 
 /** Что прибавляет каждый следующий уровень. Стоимость растёт у всех. Список — прибавка на 2-м, 3-м, 4-м и 5-м уровнях. */
 const GROWTH: { [K in SpellId]: { cost: number | number[] } & Partial<Record<keyof Spells[K], number | number[]>> } = {
-  fireball: { cost: 1, damage: 8, splash: 4, splashRadius: 0.125 },
+  fireball: { cost: 1, damage: [6, 7, 6, 7], splash: [3, 3, 4, 3], splashRadius: 0.125 },
   /** Струя с уровнем длиннее, но расходится под чуть меньшим углом. */
   flame: { cost: [5, 5, 6, 5], dps: [48, 80, 112, 144], range: 2.31, halfWidth: 0.056875, spread: -0.004125 },
   meteor: { cost: [20, 20, 25, 25], damage: [100, 130, 190, 260], radius: 0.6, cooldown: -0.25 },

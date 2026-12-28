@@ -109,7 +109,7 @@ test('фаербол убивает скелета, стена от фаербо
     w.events = []
   }
   assert.equal(e.state, 'dead')
-  assert.ok(casts <= 2, `понадобилось ${casts}`)
+  assert.ok(casts <= 3, `понадобилось ${casts}`)
   assert.ok(w.won)
 
   const v = arena(1)
@@ -528,7 +528,7 @@ test('толпа не вдавливает врагов и героя в сте�
   }
 })
 
-test('из сундуков выпадают все три вида сфер, примерно поровну', () => {
+test('из сундуков выпадают все три вида сфер, фаербол — вдвое реже других', () => {
   const n = { fire: 0, mana: 0, regen: 0 }
   for (let seed = 1; seed <= 300; seed++) {
     const w = arena(seed)
@@ -539,7 +539,7 @@ test('из сундуков выпадают все три вида сфер, п
     for (let i = 0; i < 40 && !w.orbs.length; i++) w.step(DT, { ...still(w), fire: true, aimX: c.x, aimZ: c.z })
     n[w.orbs[0].kind]++
   }
-  for (const [kind, k] of Object.entries(n)) assert.ok(k > 70 && k < 130, `${kind}: ${k} из 300`)
+  for (const [kind, k] of Object.entries(n)) { const want = kind === 'fire' ? 60 : 120; assert.ok(Math.abs(k - want) < 28, `${kind}: ${k} из 300`) }
 })
 
 test('сферы маны поднимают предел и скорость восстановления', () => {
@@ -588,7 +588,7 @@ test('обелиск: улучшает одно заклинание, один �
   assert.equal(w.upgrade(0, 'lightning'), false, 'высший уровень')
   assert.equal(w.obelisks[0].used, false, 'отказ не тратит обелиск')
   assert.equal(w.upgrade(0, 'fireball'), true)
-  assert.deepEqual([w.player.levels.fireball, w.spells.fireball.damage, w.spells.fireball.cost], [2, 38, 5])
+  assert.deepEqual([w.player.levels.fireball, w.spells.fireball.damage, w.spells.fireball.cost], [2, 30, 5])
   assert.equal(w.upgrade(0, 'meteor'), false, 'обелиск уже потрачен')
   assert.equal(run(w, 2, () => ({})).filter((t) => t === 'obelisk').length, 0)
   const far = shrine()
